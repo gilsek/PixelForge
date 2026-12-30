@@ -279,7 +279,8 @@ export function createExplodedViewer(canvas, viewerOptions = {}) {
     const rIdx = d.opticalCount;
     let rz0 = d.opticalCount * lh, rz1 = rz0 + d.reflectorHeightMm;
     if (d.zLevels && d.zLevels[rIdx]) { const r = zRangeOf(d.zLevels[rIdx]); if (r) [rz0, rz1] = r; }
-    const t4Short = (String(d.bundleId).toLowerCase().includes('cmyg') || String(t4name).toLowerCase().includes('gray')) ? 'G' : 'W';
+    const bid = String(d.bundleId).toLowerCase();
+    const t4Short = bid.includes('cmyk_dark') ? 'K' : (bid.includes('cmyg') || String(t4name).toLowerCase().includes('gray')) ? 'G' : 'W';
     const reflector = mk('reflector', -1, `Reflector (T4 ${t4Short})`, `${rz0.toFixed(2)}–${rz1.toFixed(2)}mm`, 4, hexRgb(d.filaments[3].hex));
     const bIdx = d.opticalCount + 1;
     let bz0 = rz1, bz1 = bz0 + d.backingHeightMm;
@@ -485,6 +486,13 @@ export function createExplodedViewer(canvas, viewerOptions = {}) {
       for (const p of top) if (p.x > anchor.x) anchor = p;
       const text = s.sub ? `${s.label} · ${s.sub}` : s.label;
       const isActive = (s.kind === 'optical' && state.activeLayer === s.index) || state.activeLayer === s.kind;
+      // Crowded stacks (>=9 optical layers): label only L1, L5, L10 (+active) to avoid overlap.
+      // NOTE: must `continue`, not `return` — returning here aborted every
+      // remaining right-side callout (Reflector/Backing/PEI) at 10 layers.
+      if (s.kind === 'optical' && d.opticalCount >= 9) {
+        const keep = new Set([0, 4, d.opticalCount - 1]);
+        if (!keep.has(s.index) && !isActive) continue;
+      }
       items.push({ s, anchor, text, isActive, alpha: slabAlpha(s) });
     }
     items.sort((a, b) => a.anchor.y - b.anchor.y);

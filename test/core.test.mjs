@@ -7,7 +7,7 @@ import {
   buildOpticalPalette, deltaE2000, rgbToLab, hexToRgb,
   solveOpticalImage, solveSolid4Image, compareBundles,
   estimateU1VsSingleNozzle, layerStatsFromStacks, predictStackLinearRGB, kubelkaMunkLayer,
-  PROCESS_PRESETS, FILAMENTS, bundleFilaments,
+  PROCESS_PRESETS, FILAMENTS, bundleFilaments, canonicalStacks, predictTransmissiveLinearRGB,
 } from '../src/optical.js';
 import {
   buildToolheadMeshes, meshOccupancy, verifyManifold, verifyMeshResult,
@@ -117,7 +117,7 @@ function assertManifoldResult(mr, label) {
 
 test('KM: physical range, no NaN, order sensitivity, saturation monotonicity', () => {
   for (const bundle of ['cmyw', 'cmyg']) {
-    const pal = buildOpticalPalette(bundle);
+    const pal = buildOpticalPalette(bundle, { opticalLayers: 5 });
     assert.equal(pal.entries.length, 1024);
     for (const e of pal.entries) {
       assert.ok(e.rgb.every((v) => Number.isFinite(v) && v >= 0 && v <= 255), `${bundle} ${e.stack}`);
@@ -127,7 +127,7 @@ test('KM: physical range, no NaN, order sensitivity, saturation monotonicity', (
   const pal6 = buildOpticalPalette('cmyw', { opticalLayers: 6 });
   assert.equal(pal6.entries.length, 4096);
 
-  const pal = buildOpticalPalette('cmyw');
+  const pal = buildOpticalPalette('cmyw', { opticalLayers: 5 });
   const fwd = pal.byStack.get('0,1,2,3,0');
   const rev = pal.byStack.get('0,3,2,1,0');
   assert.notDeepEqual(fwd.rgb, rev.rgb, 'stack order must matter');
@@ -160,7 +160,7 @@ test('KM/process constants match the official Snapmaker U1 presets', () => {
   assert.equal(bundleFilaments('cmyg')[3].tdMm, 8.8);
   const p4 = PROCESS_PRESETS.u1_04_color_mixing;
   assert.equal(p4.nozzleMm, 0.4); assert.equal(p4.layerHeight, 0.10); assert.equal(p4.firstLayerHeight, 0.10);
-  assert.equal(p4.opticalLayers, 5); assert.deepEqual(p4.opticalLayerOptions, [5, 6]);
+  assert.equal(p4.opticalLayers, 10); assert.deepEqual(p4.opticalLayerOptions, [5, 8, 10, 12]);
   assert.equal(p4.reflectorHeight, 0.40); assert.equal(p4.wallGenerator, 'classic');
   assert.equal(p4.primeTowerVolume, 27); assert.equal(p4.swapTimeSec, 5); assert.deepEqual(p4.bedMm, [270, 270]);
   const p2 = PROCESS_PRESETS.u1_02_hq;
@@ -169,12 +169,13 @@ test('KM/process constants match the official Snapmaker U1 presets', () => {
 
 test('custom LUT overrides filament and patch colours', () => {
   const pal = buildOpticalPalette('cmyw', {
+    opticalLayers: 5,
     customLut: {
       filaments: { T1: '#FF0000' },
       patchOverrides: { '0,0,0,0,0': '#123456' },
     },
   });
-  const plain = buildOpticalPalette('cmyw');
+  const plain = buildOpticalPalette('cmyw', { opticalLayers: 5 });
   assert.equal(pal.byStack.get('1,1,1,1,1').hex, plain.byStack.get('1,1,1,1,1').hex);
   assert.notEqual(pal.byStack.get('1,1,1,1,1').overridden, true);
   assert.equal(pal.byStack.get('0,0,0,0,0').hex, '#123456');
@@ -210,7 +211,7 @@ test('synthetic multicolour sprite: Full Spectrum beats solid-4 clearly', () => 
 test('compareBundles recommends the better bundle', () => {
   const rgba = makeSprite(48, 36);
   const cmp = compareBundles(rgba, 48, 36, {});
-  assert.ok(['cmyw', 'cmyg'].includes(cmp.recommendedBundle));
+  assert.ok(['cmyw', 'cmyg', 'cmyk_dark'].includes(cmp.recommendedBundle));
   assert.ok(cmp.improvementRate > 0);
   assert.ok(cmp.solid4.stats.meanDeltaE2000 > cmp.bestMeanDeltaE2000);
 });
@@ -346,8 +347,9 @@ test('mesher: strict manifold in all modes', () => {
   for (const m of plain.meshes) {
     if (m.triangleCount) assert.ok(verifyManifold(m).signedVolume > 0, m.name);
   }
-  assert.equal(plain.zLevels.length, 1 + 5 + 2);
-  assert.ok(Math.abs(plain.zLevels[plain.zLevels.length - 1] - 2.0) < 1e-9);
+  assert.equal(plain.zLevels.length, 1 + 10 + 2);
+  assert.ok(Math.abs(plain.zLevels[plain.zLevels.length - 1] - 2.4) < 1e-9);
+  assert.ok(Math.abs(plain.totalDepthMm - 2.4) < 1e-9);
 
   const up = buildToolheadMeshes(basePlan, { pitchMm: 1.0, faceUp: true });
   assertManifoldResult(up, 'face-up');
@@ -496,15 +498,16 @@ test('calibration tile: 64 patches, manifold, intact 3MF, manifest', async () =>
   const seen = new Set(manifest.patches.map((p) => p.stack.join(',')));
   assert.equal(seen.size, 64, 'patch stacks unique');
   for (const p of manifest.patches) {
-    assert.equal(p.stack.length, 5);
+    assert.equal(p.stack.length, 10);
     assert.ok(p.stack.every((t) => t >= 0 && t <= 3));
     assert.match(p.hex, /^#[0-9A-F]{6}$/);
-    assert.equal(p.toolSequence.length, 5);
+    assert.equal(p.toolSequence.length, 10);
   }
   assert.equal(verification.ok, true, JSON.stringify(verification.results.filter((r) => !r.ok)));
   assertManifoldResult(meshResult, 'calibration tile');
   assert.ok(Math.abs(manifest.widthMm - 59) < 1e-9);
-  assert.ok(Math.abs(meshResult.totalDepthMm - 2.0) < 1e-9);
+  assert.ok(Math.abs(meshResult.totalDepthMm - 2.4) < 1e-9);
+  assert.equal(manifest.opticalLayers, 10);
 
   const files = readZip(bytes);
   assert.equal(files.size, 6);
@@ -546,4 +549,133 @@ test('estimateU1VsSingleNozzle counts changes and compares times', () => {
   assert.ok(est.timeSavedSec > 0);
   assert.equal(est.singleNozzleAMS.estimatedPurgeGramsPerChange, 1.0);
   assert.deepEqual(est.singleNozzleAMS.purgeRangeGrams, [est.totalToolChanges * 0.8, est.totalToolChanges * 1.2]);
+});
+
+// ---------- 8. v2.1 deep optical (10-layer) + cmyk_dark + backlit ----------
+
+test('v2.1: deep canonical palettes for 5/8/10/12 layers build fast and stay in range', () => {
+  assert.equal(buildOpticalPalette('cmyw', { opticalLayers: 5 }).entries.length, 1024);
+  for (const L of [8, 10, 12]) {
+    const t0 = Date.now();
+    const pal = buildOpticalPalette('cmyw', { opticalLayers: L });
+    const ms = Date.now() - t0;
+    assert.equal(pal.opticalLayers, L);
+    assert.equal(pal.solver, 'canonical');
+    assert.ok(pal.entries.length >= 800, `L=${L} entries=${pal.entries.length}`);
+    assert.ok(ms < 500, `L=${L} palette build ${ms}ms`);
+    assert.equal(canonicalStacks(L).length, pal.entries.length);
+    for (const e of pal.entries) {
+      assert.equal(e.stack.length, L);
+      assert.ok(e.rgb.every((v) => Number.isFinite(v) && v >= 0 && v <= 255));
+    }
+    // uniform stacks present at every depth
+    for (let t = 0; t < 4; t++) assert.ok(pal.byStack.has(Array(L).fill(t).join(',')), `uniform T${t + 1} L=${L}`);
+    console.log(`    deep L=${L}: ${pal.entries.length} entries in ${ms}ms`);
+  }
+  const def = buildOpticalPalette('cmyw');
+  assert.equal(def.opticalLayers, 10, 'default optical layers raised 5 -> 10');
+});
+
+test('v2.1: Deep 10-layer beats Shallow 5-layer on e02_fire (mean + saturated subset)', () => {
+  const preset = SWORD_PRESETS.find((p) => p.id === 'e02_fire');
+  assert.ok(preset, 'e02_fire preset present');
+  const b64 = preset.dataUrl.split(',')[1] || preset.dataUrl;
+  const { rgba, w, h } = decodePng(Buffer.from(b64, 'base64'));
+  const shallow = solveOpticalImage(rgba, w, h, { bundleId: 'cmyw', opticalLayers: 5 });
+  const deep = solveOpticalImage(rgba, w, h, { bundleId: 'cmyw', opticalLayers: 10 });
+  console.log(`    e02_fire shallow5 mean dE00 ${shallow.stats.meanDeltaE2000.toFixed(3)} -> deep10 ${deep.stats.meanDeltaE2000.toFixed(3)}`);
+  assert.ok(deep.stats.meanDeltaE2000 < shallow.stats.meanDeltaE2000,
+    `deep ${deep.stats.meanDeltaE2000.toFixed(2)} must beat shallow ${shallow.stats.meanDeltaE2000.toFixed(2)}`);
+  const satMean = (solved) => {
+    let n = 0, sum = 0;
+    for (let i = 0; i < w * h; i++) {
+      const k = i * 4;
+      if (rgba[k + 3] < 128) continue;
+      const lab = rgbToLab([rgba[k], rgba[k + 1], rgba[k + 2]]);
+      if (Math.hypot(lab[1], lab[2]) < 35) continue;
+      sum += deltaE2000(lab, rgbToLab([solved.previewRgba[k], solved.previewRgba[k + 1], solved.previewRgba[k + 2]]));
+      n++;
+    }
+    return { n, mean: n ? sum / n : 0 };
+  };
+  const ss = satMean(shallow), ds = satMean(deep);
+  console.log(`    e02_fire saturated(chroma>=35, n=${ds.n}): shallow ${ss.mean.toFixed(3)} -> deep ${ds.mean.toFixed(3)}`);
+  assert.ok(ds.n > 0);
+  assert.ok(ds.mean < ss.mean, 'saturated flame colours must improve at 10 layers');
+});
+
+test('v2.1: cmyk_dark reaches deep blacks (L*<15 for #121524) with black T4', () => {
+  const fils = bundleFilaments('cmyk_dark');
+  assert.equal(fils[3].hex, '#181A1F');
+  assert.equal(fils[3].tdMm, 0.6);
+  assert.equal(fils[3].name, 'Black');
+  const rgba = new Uint8ClampedArray([0x12, 0x15, 0x24, 255]);
+  const res = solveOpticalImage(rgba, 1, 1, { bundleId: 'cmyk_dark', opticalLayers: 10 });
+  const lab = rgbToLab([res.previewRgba[0], res.previewRgba[1], res.previewRgba[2]]);
+  console.log(`    cmyk_dark #121524 -> pred [${[...res.previewRgba.slice(0, 3)]}] L*=${lab[0].toFixed(2)}`);
+  assert.ok(lab[0] < 15, `deep black L* ${lab[0].toFixed(2)} must be < 15`);
+  const pal = buildOpticalPalette('cmyk_dark', { opticalLayers: 10 });
+  assert.ok(pal.entries.every((e) => e.rgb.every((v) => v >= 0 && v <= 255)));
+});
+
+test('v2.1: backlit_cmyw transmissive mode stays in [0,1] with high contrast', () => {
+  const pal = buildOpticalPalette('backlit_cmyw', { opticalLayers: 10 });
+  assert.equal(pal.transmissiveMode, true);
+  assert.equal(pal.mode, 'transmissive');
+  for (const e of pal.entries) {
+    const lin = pal.predictLinear(e.stack);
+    assert.ok(lin.every((v) => Number.isFinite(v) && v >= 0 && v <= 1), `transmissive range ${e.stack}`);
+  }
+  const cmy = pal.predictLinear([0, 1, 2, 0, 1, 2, 0, 1, 2, 3]);
+  const white = pal.predictLinear(Array(10).fill(3));
+  const lum = (v) => 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
+  console.log(`    backlit CMY-mix lum ${lum(cmy).toFixed(4)} vs all-white lum ${lum(white).toFixed(4)}`);
+  assert.ok(lum(white) > 0.3, 'all-white diffuser stack must transmit light');
+  assert.ok(lum(cmy) < lum(white) * 0.1, 'C+M+Y stack must block >=90% of transmitted light');
+  const direct = predictTransmissiveLinearRGB([0, 1, 2, 0, 1, 2, 0, 1, 2, 3], pal.layerParams, 0.10);
+  assert.ok(direct.every((v) => v >= 0 && v <= 1));
+});
+
+test('v2.1: 10-layer full meshing is manifold (0 boundary / 0 non-manifold)', () => {
+  const rgba = makeSprite(20, 15);
+  const plan = solveOpticalImage(rgba, 20, 15, { bundleId: 'cmyw', opticalLayers: 10 }).stackPlan;
+  const t0 = Date.now();
+  const mr = buildToolheadMeshes(plan, { pitchMm: 1.0, bundleId: 'cmyw' });
+  const ms = Date.now() - t0;
+  assert.equal(mr.opticalLayers, 10);
+  assert.ok(Math.abs(mr.totalDepthMm - 2.4) < 1e-9);
+  const v = assertManifoldResult(mr, 'deep10');
+  console.log(`    deep10 mesh: ${v.totalTriangles} triangles in ${ms}ms, depth ${mr.totalDepthMm}mm`);
+  assert.ok(v.totalTriangles > 0);
+});
+
+test('v2.1: exportU13mf emits cmyk_dark black T4 and backlit diffuser T4', async () => {
+  for (const [bundle, hex, nameRe] of [
+    ['cmyk_dark', '181A1FFF', /T4_Black/],
+    ['backlit_cmyw', 'F5F4F2FF', /T4_White_Diffuser_34266/],
+  ]) {
+    const plan = solveOpticalImage(makeSprite(12, 10), 12, 10, { bundleId: bundle, opticalLayers: 10 }).stackPlan;
+    const mr = buildToolheadMeshes(plan, { pitchMm: 1.0, bundleId: bundle });
+    assert.equal(mr.opticalLayers, 10);
+    assert.ok(Math.abs(mr.totalDepthMm - 2.4) < 1e-9);
+    assertManifoldResult(mr, bundle);
+    const files = readZip(await exportU13mf(mr, { bundleId: bundle }));
+    const model = files.get('3D/3dmodel.model').data.toString('utf8');
+    assert.ok(model.includes(`displaycolor="${hex}"`), `${bundle} basematerials ${hex}`);
+    assert.match(model, nameRe);
+    const cfg = files.get('Metadata/model_settings.config').data.toString('utf8');
+    for (let t = 1; t <= 4; t++) assert.ok(cfg.includes(`value="${t}"`), `${bundle} extruder ${t}`);
+    console.log(`    ${bundle}: T4 displaycolor ${hex}, name match ${nameRe}`);
+  }
+});
+
+test('v2.1: compareBundles reports shallow5/cmyk_dark/backlit alongside deep modes', () => {
+  const rgba = makeSprite(32, 24);
+  const cmp = compareBundles(rgba, 32, 24, {});
+  for (const k of ['cmyw', 'cmyg', 'cmyk_dark', 'backlit_cmyw', 'shallow5_cmyw']) {
+    assert.ok(cmp[k], `compareBundles.${k} present`);
+    assert.ok(Number.isFinite(cmp[k].stats.meanDeltaE2000), `${k} stats finite`);
+  }
+  assert.ok(cmp.deepVsShallow.shallow5MeanDeltaE00 > 0);
+  assert.ok(Number.isFinite(cmp.deepVsShallow.improvementPercent));
 });

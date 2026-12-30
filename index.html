@@ -32,7 +32,7 @@
 
 <section class="preset-strip" aria-label="Preset gallery">
   <div class="preset-strip-head">
-    <strong>SwordForge Elemental Set</strong><span class="muted">7 native 128×192 sprites + Daybreak raw concept art · drop any image anywhere to upload</span>
+    <strong>SwordForge Elemental Set</strong><span class="muted">7 native 128×192 sprites + Inferno raw concept art · drop any image anywhere to upload</span>
     <span id="sourceInfo" class="mono muted"></span>
   </div>
   <div id="presetGallery" class="preset-gallery"></div>
@@ -74,9 +74,11 @@
     <section class="panel" aria-labelledby="stage2Title">
       <h2 id="stage2Title"><span class="stage-num">2</span> Snapmaker U1 Full Spectrum <span class="panel-file mono">optical.js · mesher.js</span></h2>
       <div class="bundle-switch" role="radiogroup" aria-label="Filament bundle">
-        <button type="button" data-bundle="cmyw" class="bundle-btn active">Full Spectrum White (CMYW)</button>
+        <button type="button" data-bundle="cmyw" class="bundle-btn">Full Spectrum White (CMYW)</button>
         <button type="button" data-bundle="cmyg" class="bundle-btn">Full Spectrum Gray (CMYG)<span class="mini-badge" data-best-for="cmyg" hidden>Best ΔE</span></button>
         <button type="button" data-bundle="solid4" class="bundle-btn">4-Color Solid (Baseline)<span class="mini-badge" data-best-for="solid4" hidden>Best ΔE</span></button>
+        <button type="button" data-bundle="cmyk_dark" class="bundle-btn">CMYK-Dark (K Black)<span class="mini-badge" data-best-for="cmyk_dark" hidden>Best ΔE</span></button>
+        <button type="button" data-bundle="backlit_cmyw" class="bundle-btn active">Backlit CMYW (LED)</button>
       </div>
       <p class="hint" id="bundleHint">CMYW recommended for vivid sprites — see ΔE strip below.</p>
       <div id="filamentSwatches" class="swatches" aria-label="Official Snapmaker filaments"></div>
@@ -88,7 +90,7 @@
       </label>
       <div class="grid2">
         <label>Optical Layers
-          <select id="optOpticalLayers"><option value="5">5</option><option value="6">6</option></select>
+          <select id="optOpticalLayers"><option value="5">5 (0.5mm · v2.0)</option><option value="8">8</option><option value="10" selected>10 (1.0mm · Deep)</option><option value="12">12</option></select>
         </label>
         <label>Orientation
           <select id="optOrientation"><option value="face-down">Face-Down PEI</option><option value="face-up">Face-Up</option></select>
@@ -97,9 +99,10 @@
       <label>Sword Length <output id="outSwordLength" class="mono">120mm</output>
         <input type="range" id="optSwordLength" min="60" max="240" step="1" value="120">
       </label>
-      <label>Total Depth <output id="outTotalDepth" class="mono">2.0mm</output>
-        <input type="range" id="optTotalDepth" min="2.0" max="4.0" step="0.1" value="2.0">
+      <label>Total Depth <output id="outTotalDepth" class="mono">2.40mm</output>
+        <input type="range" id="optTotalDepth" min="1.5" max="4.0" step="0.1" value="2.4">
       </label>
+      <p class="hint">2.40mm = optical 1.00mm + reflector 0.40mm + backing 1.00mm (24 layers @ 0.10mm)</p>
       <label class="check"><input type="checkbox" id="optPreserveOutlines" checked> Preserve Dark Outlines</label>
       <label>Micro-Recess Shadow Groove
         <select id="optRecess"><option value="0">0 layers</option><option value="1">1 layer</option><option value="2">2 layers</option></select>
@@ -136,10 +139,10 @@
           <h3>2D Optical Comparison <span class="muted tiny">hover for pixel loupe</span></h3>
           <div class="compare-pair">
             <figure><canvas id="canvasSource" width="128" height="192"></canvas><figcaption id="capSource">Source (dot-preserved)</figcaption></figure>
-            <figure><canvas id="canvasPreview" width="128" height="192"></canvas><figcaption>Simulated U1 printed output</figcaption></figure>
+            <figure id="previewFigure"><canvas id="canvasPreview" width="128" height="192"></canvas><figcaption>Simulated U1 printed output <span id="backlitBadge" class="mini-badge backlit-badge" hidden>Transmissive LED Backlit Simulation</span></figcaption></figure>
           </div>
           <div id="loupe" class="loupe">
-            <span class="muted">Hover over the simulated print to inspect ΔE<sub>00</sub> &amp; exact 5-layer toolhead stack.</span>
+            <span class="muted">Hover over the simulated print to inspect ΔE<sub>00</sub> &amp; exact optical-layer toolhead stack.</span>
           </div>
         </div>
         <div class="panel viewer-panel">
@@ -232,6 +235,13 @@
     <thead><tr><th rowspan="2">Preset</th><th rowspan="2">Bundle</th><th colspan="5">Snapmaker Orca 2.4.3 Sliced (Verified)</th><th colspan="2">Optical Model (Theoretical TD)</th></tr>
     <tr><th>Layers</th><th>Total Swaps</th><th>Est. Time</th><th>Filament</th><th>Manifold</th><th>Mean ΔE<sub>00</sub></th><th>vs 4-Color Saved</th></tr></thead>
     <tbody><tr><td colspan="9" class="muted">Loading benchmarks/u1_orca_benchmark.json …</td></tr></tbody>
+  </table></div>
+  <h3 style="margin-top:18px">Iteration Log — Trial 1 → Trial 2 → Trial 3</h3>
+  <p class="hint">Trial 1 Legacy 4-Color (124 swaps) → Trial 2 v2.0 Shallow 5L · 0.5mm → Trial 3 v2.1 Deep 10L / CMYK-Dark / Backlit CMYW.</p>
+  <div class="table-scroll"><table class="data-table" id="iterationTable">
+    <thead><tr><th>Preset</th><th>Trial</th><th>Config</th><th colspan="3">Snapmaker Orca 2.4.3 Sliced (Verified)</th><th colspan="2">Optical Model (Theoretical TD)</th></tr>
+    <tr><th></th><th></th><th></th><th>Layers</th><th>Total Swaps</th><th>Est. Time</th><th>Mean ΔE<sub>00</sub></th><th>Manifold</th></tr></thead>
+    <tbody><tr><td colspan="8" class="muted">Loading iterationComparison …</td></tr></tbody>
   </table></div>
 </section>
 

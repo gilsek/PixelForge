@@ -392,7 +392,7 @@ export function buildToolheadMeshes(stackPlan, options = {}) {
     pixStacks.push(s ? s.slice() : null);
   }
   let recess = stackPlan.recessLayers ? Array.from(stackPlan.recessLayers) : new Array(W * H).fill(0);
-  const N = pixStacks.find((s) => s)?.length ?? 5;
+  const N = pixStacks.find((s) => s)?.length ?? 10;
 
   // --- optional silhouette corrections operate on a 2D footprint grid ---
   if (options.printabilityGuard || options.keyringLoop) {
@@ -427,7 +427,7 @@ export function buildToolheadMeshes(stackPlan, options = {}) {
   let backingH = options.backingHeightMm ?? options.backingMm;
   const totalDepthGiven = options.totalDepthMm ?? options.totalDepth;
   if (backingH === undefined) {
-    backingH = totalDepthGiven !== undefined ? Math.max(layerH, totalDepthGiven - opticalCap - reflectorH) : 1.1;
+    backingH = totalDepthGiven !== undefined ? Math.max(layerH, totalDepthGiven - opticalCap - reflectorH) : 1.0;
   }
   const totalDepth = opticalCap + reflectorH + backingH;
 
@@ -462,8 +462,11 @@ export function buildToolheadMeshes(stackPlan, options = {}) {
   };
 
   const meshes = [];
-  const names = ['Cyan', 'Magenta', 'Yellow', bundleId === 'cmyg' ? 'Gray' : 'White'];
-  const skus = ['34267', '34268', '34269', bundleId === 'cmyg' ? '34265' : '34266'];
+  const isCmyg = String(bundleId).toLowerCase().includes('cmyg') || String(bundleId).toLowerCase().includes('gray');
+  const isDark = String(bundleId).toLowerCase().replace(/[^a-z0-9]/g, '').includes('cmykdark');
+  const isBacklit = String(bundleId).toLowerCase().includes('backlit');
+  const names = ['Cyan', 'Magenta', 'Yellow', isDark ? 'Black' : isBacklit ? 'White_Diffuser' : isCmyg ? 'Gray' : 'White'];
+  const skus = ['34267', '34268', '34269', isDark ? 'MATTE-BLACK' : isCmyg ? '34265' : '34266'];
   for (let tool = 0; tool < 4; tool++) {
     const occ = slabs.map((slab) => {
       const plane = [];

@@ -1,47 +1,59 @@
 // PixelForge v2 - Day-1 Snapmaker U1 calibration tile + measured-LUT parsing.
 // Pure ES module; imports the optical/mesher/exporter cores.
 
-import { buildOpticalPalette, normalizeBundleId, rgbToLab, getProcessPreset } from './optical.js';
+import { buildOpticalPalette, normalizeBundleId, rgbToLab, getProcessPreset, canonicalStacks } from './optical.js';
 import { buildToolheadMeshes, verifyMeshResult } from './mesher.js';
 import { exportU13mf } from './export3mf.js';
 
-function systematicStacks() {
+function systematicStacks(N = 10, palette = null) {
   const stacks = [];
-  const add = (s) => { if (s.length === 5) stacks.push(s.slice()); };
-  // 20 monochrome ramps: 4 tools x 1..5 layers (rest filled with tool 3)
-  for (let t = 0; t < 4; t++) for (let k = 1; k <= 5; k++) {
-    add([...Array(k).fill(t), ...Array(5 - k).fill(3)]);
+  const add = (s) => { if (s.length === N) stacks.push(s.slice()); };
+  const reps = [...new Set([1, Math.ceil(N * 0.25), Math.ceil(N * 0.5), Math.ceil(N * 0.75), N])];
+  // monochrome ramps: 4 tools x representative depths (rest filled with tool 3)
+  for (let t = 0; t < 4; t++) for (const k of reps) {
+    add([...Array(k).fill(t), ...Array(N - k).fill(3)]);
   }
-  // 12 two-colour mixes: 3 CMY pairs x 4 splits
+  // two-colour mixes: 3 CMY pairs x 4 splits (proportional to N)
   for (const [a, b] of [[0, 1], [0, 2], [1, 2]]) {
-    for (const [ka, kb] of [[4, 1], [3, 2], [2, 3], [1, 4]]) add([...Array(ka).fill(a), ...Array(kb).fill(b)]);
+    for (const fa of [0.8, 0.6, 0.4, 0.2]) {
+      const ka = Math.max(1, Math.round(N * fa));
+      add([...Array(ka).fill(a), ...Array(N - ka).fill(b)]);
+    }
   }
-  // 16 three-colour mixes: 4 triples x 4 distributions
+  // three-colour mixes: 4 triples x 4 distributions (proportional to N)
   for (const [a, b, c] of [[0, 1, 2], [0, 1, 3], [0, 2, 3], [1, 2, 3]]) {
-    for (const [na, nb, nc] of [[2, 2, 1], [1, 2, 2], [2, 1, 2], [1, 3, 1]]) add([...Array(na).fill(a), ...Array(nb).fill(b), ...Array(nc).fill(c)]);
+    for (const [fa, fb] of [[0.4, 0.4], [0.2, 0.4], [0.4, 0.2], [0.2, 0.6]]) {
+      const na = Math.max(1, Math.round(N * fa)), nb = Math.max(1, Math.round(N * fb));
+      const nc = Math.max(0, N - na - nb);
+      add([...Array(na).fill(a), ...Array(nb).fill(b), ...Array(nc).fill(c)]);
+    }
   }
-  // 8 reflector tints: single colour layer over/under reflector white-gray
+  // reflector tints: single colour layer over/under reflector
   for (let t = 0; t < 4; t++) {
-    add([t, 3, 3, 3, 3]);
-    add([3, 3, 3, 3, t]);
+    add([t, ...Array(N - 1).fill(3)]);
+    add([...Array(N - 1).fill(3), t]);
   }
-  // 8 dark / mixed neutrals
-  const darks = [[0, 1, 2, 3, 0], [2, 1, 0, 3, 2], [0, 2, 1, 0, 3], [1, 0, 2, 1, 3],
-                 [3, 0, 1, 2, 3], [2, 0, 1, 3, 1], [1, 2, 0, 2, 0], [0, 0, 1, 2, 2]];
-  for (const d of darks) add(d);
-  // Dedupe (tint patterns overlap mono ramps for tool 3), then fill any
-  // remaining slots with a deterministic stride over the full 4^5 space.
+  // dark / mixed neutrals: repeating balanced patterns truncated to N
+  const darkSeeds = [[0, 1, 2, 3], [2, 1, 0, 3], [0, 2, 1, 0], [1, 0, 2, 1],
+                     [3, 0, 1, 2], [2, 0, 1, 3], [1, 2, 0, 2], [0, 0, 1, 2]];
+  for (const seed of darkSeeds) add(Array.from({ length: N }, (_, i) => seed[i % seed.length]));
+  // Dedupe, keep only stacks the palette can predict (deep canonical set),
+  // then fill remaining slots with a deterministic stride over canonicalStacks.
   const seen = new Set(), out = [];
   for (const s of stacks) {
     const k = s.join(',');
-    if (!seen.has(k)) { seen.add(k); out.push(s); }
+    if (seen.has(k)) continue;
+    if (palette && !palette.byStack.has(k)) continue;
+    seen.add(k); out.push(s);
   }
-  for (let code = 0; code < 1024 && out.length < 64; code += 37) {
-    const s = [];
-    let rem = code;
-    for (let i = 4; i >= 0; i--) { s[i] = rem % 4; rem = Math.floor(rem / 4); }
-    const k = s.join(',');
-    if (!seen.has(k)) { seen.add(k); out.push(s); }
+  const pool = canonicalStacks(N);
+  for (let i = 0; out.length < 64 && i < pool.length; i += 37) {
+    const k = pool[i].join(',');
+    if (!seen.has(k)) { seen.add(k); out.push(pool[i].slice()); }
+  }
+  for (let i = 0; out.length < 64 && i < pool.length; i++) {
+    const k = pool[i].join(',');
+    if (!seen.has(k)) { seen.add(k); out.push(pool[i].slice()); }
   }
   return out.slice(0, 64);
 }
@@ -55,13 +67,15 @@ export async function generateCalibrationTile(bundleId = 'cmyw', processId = 'u1
   const bundle = normalizeBundleId(bundleId);
   const proc = getProcessPreset(processId);
   const pitchMm = options.pitchMm ?? options.cellMm ?? 1.0;
-  const totalDepthMm = options.totalDepthMm ?? 2.0;
   const layerHeightMm = options.layerHeightMm ?? proc.layerHeight;
+  const reflectorHeightMm = options.reflectorHeightMm ?? proc.reflectorHeight;
+  const opticalLayers = options.opticalLayers ?? proc.opticalLayers;
+  const totalDepthMm = options.totalDepthMm ?? (opticalLayers * layerHeightMm + reflectorHeightMm + 1.0);
 
-  const stacks64 = systematicStacks();
+  const palette = buildOpticalPalette(bundle, { processId, opticalLayers, layerHeight: layerHeightMm, customLut: options.customLut });
+
+  const stacks64 = systematicStacks(opticalLayers, palette);
   if (stacks64.length !== 64) throw new Error(`calibration stack generation produced ${stacks64.length} patches, expected 64`);
-
-  const palette = buildOpticalPalette(bundle, { processId, opticalLayers: 5, layerHeight: layerHeightMm, customLut: options.customLut });
 
   const patchCells = options.patchCells ?? 6;
   const gapPx = 1;
@@ -110,7 +124,7 @@ export async function generateCalibrationTile(bundleId = 'cmyw', processId = 'u1
     grid: { cols, rows, patchCells, gapPx, marginPx, widthPx: W, heightPx: H },
     pitchMm, cellMm: pitchMm, totalDepthMm,
     widthMm: W * pitchMm, heightMm: H * pitchMm,
-    opticalLayers: 5, layerHeightMm, reflectorHeightMm: options.reflectorHeightMm ?? proc.reflectorHeight,
+    opticalLayers, layerHeightMm, reflectorHeightMm,
     notch: { corner: 'top-left', sizePx: notch },
     filaments: palette.filaments.map((f) => ({ id: f.id, name: f.name, hex: f.hex, sku: f.sku, tdMm: f.tdMm })),
     verification: { ok: verification.ok, totalTriangles: verification.totalTriangles },

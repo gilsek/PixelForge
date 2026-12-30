@@ -6,8 +6,10 @@ Live demo: <https://gilsek.github.io/PixelForge/>
 
 PixelForge is a client-side Sprite-to-3MF compiler for the Snapmaker U1. Drop in a pixel-art
 sprite (or a high-resolution illustration, which it dot-pixelizes first), and it solves the
-artwork into a physical 5- (or 6-) layer Kubelka-Munk optical stack printed with the U1's four
-SnapSwap toolheads, then meshes and exports a manifold-verified Snapmaker Orca 3MF. No artwork
+artwork into a physical multilayer Kubelka-Munk optical stack printed with the U1's four
+SnapSwap toolheads, then meshes and exports a manifold-verified Snapmaker Orca 3MF. Default v2.1
+is **10 optical layers (1.00mm) + 0.40mm reflector + 1.00mm backing = 2.40mm total (24 layers @
+0.10mm)**. No artwork
 ever leaves the browser; there is no build step and no runtime dependency — plain HTML, CSS and
 ES modules.
 
@@ -49,8 +51,13 @@ PixelForge makes that workflow usable for flat pixel art:
   | T4 | White (CMYW bundle) | 34266 | 6.5 |
   | T4 | Gray (CMYG bundle) | 34265 | 8.8 |
 
-  You can pick the **CMYW**, **CMYG**, or **4-Color Solid** baseline bundle; the studio computes
-  all three live (Mean / P95 ΔE<sub>00</sub>, output color count) and badges the recommended one.
+  You can pick among five bundles — **Full Spectrum White (CMYW)** reflective deep (T4 White
+  `#F5F4F2`), **Full Spectrum Gray (CMYG)** reflective dark-neutral (T4 Gray `#9199A4`),
+  **CMYK-Dark (K Black)** matte black (T4 Black `#181A1F`), **Backlit CMYW (LED)** transmissive
+  lightbox (same CMYW spools backlit — highest contrast/saturation), and the legacy
+  **4-Color Solid** baseline. The live benchmark also tracks **v2.0 Shallow CMYW (5L · 0.5mm)**
+  with a `deepVsShallow` improvement badge (e.g. Flame Blade -7.5% vs 5L), and badges the best-ΔE
+  reflective bundle (backlit is reported separately as a different illumination condition).
 - **Real engineering guards.** Solved stacks are meshed into per-toolhead volumes with a
   printability guard (≥2px features + bridging), optional keyring loop, face-down PEI orientation
   by default, and strict manifold verification before export. The export bar reports triangle
@@ -100,6 +107,29 @@ Equivalent manual check: export a `.3mf` from the studio, open it in Snapmaker O
 printer **Snapmaker U1 (0.4 nozzle)**, process **0.10mm Color Mixing @Snapmaker U1** and filament
 **Snapmaker PLA Full Spectrum @U1**, keep the wall generator on **classic** (not Arachne), and
 print face-down on the Smooth PEI plate.
+
+## v2.1 iteration log (trial and error)
+
+- **Trial 1 — Legacy 4-Color:** solid towers per color; honest baseline (124 swaps on the anchor
+  preset class, only 4 output colors). ΔE is the worst of all configs.
+- **Trial 2 — v2.0 Shallow 5L (0.50mm optical, 2.0mm total):** mixing works, but 0.5mm of
+  translucent stack washes out ("물빠짐") — saturated colors desaturate toward the reflector and
+  neutrals drift. Canonical shallow palettes capped the achievable chroma.
+- **Trial 3 — v2.1 Deep 10L (1.00mm optical, 2.40mm total):** the canonical deep solver
+  (10 layers, 4<sup>10</sup> stack space pruned to a canonical palette) plus two new bundles
+  fixes the washout: **CMYK-Dark** reaches deep blacks (matte-black T4, `#121524`-class outlines
+  at L* < 15, warm-tinted highlights) and **Backlit CMYW (LED)** switches the model to
+  transmissive lightbox mode for neon contrast/saturation. Live `compareBundles` now evaluates
+  six rows: `solid4`, `shallow5_cmyw`, deep `cmyw`, deep `cmyg`, `cmyk_dark`, `backlit_cmyw`.
+
+Latest **Snapmaker Orca 2.4.3** verified numbers live in
+`benchmarks/u1_orca_benchmark.json` (regenerated 2026-12-30, `config.version: v2.1-deep10`,
+10 optical layers, 2.4mm total): e.g. Flame Blade deep CMYW reaches mean ΔE<sub>00</sub> 10.72
+(vs 11.59 shallow-5L, -7.5%, and 29.16 for 4-Color Solid) with a 24-layer manifold-PASS Orca
+slice; the page-bottom **Iteration Log** table renders Trial 1 → 2 → 3 per preset from
+`iterationComparison` (Orca-verified layers/swaps/time vs theoretical-TD ΔE). The 3D viewer and
+Z-Layer Toolhead Map label 10-layer stacks without overlap (L1/L3/L5/L7/L10 + Reflector/Backing
+in the viewer; 12 cards via `repeat(auto-fit, minmax(125px, 1fr))` in the map).
 
 ## Honest unvalidated scope & Day-1 calibration plan
 

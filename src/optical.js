@@ -9,16 +9,19 @@ export const FILAMENTS = [
   { id: 'T4', name: 'White',   hex: '#F5F4F2', sku: '34266', tdMm: 6.5, toolhead: 3, key: 'white', bundleKey: 'cmyw' },
 ];
 export const FILAMENT_GRAY = { id: 'T4', name: 'Gray', hex: '#9199A4', sku: '34265', tdMm: 8.8, toolhead: 3, key: 'gray', bundleKey: 'cmyg' };
+// v2.1: opaque matte black (Snapmaker PLA Matte / SnapSpeed Black class, TD 0.6mm).
+export const FILAMENT_BLACK = { id: 'T4', name: 'Black', hex: '#181A1F', sku: 'MATTE-BLACK', tdMm: 0.6, toolhead: 3, key: 'black', bundleKey: 'cmyk_dark' };
+export const FILAMENT_WHITE_DIFFUSER = { id: 'T4', name: 'White_Diffuser', hex: '#F5F4F2', sku: '34266', tdMm: 6.5, toolhead: 3, key: 'white', bundleKey: 'backlit_cmyw' };
 
 export const PROCESS_PRESETS = {
   u1_04_color_mixing: {
     id: 'u1_04_color_mixing', nozzleMm: 0.4, layerHeight: 0.10, firstLayerHeight: 0.10,
-    opticalLayers: 5, opticalLayerOptions: [5, 6], reflectorHeight: 0.40,
+    opticalLayers: 10, opticalLayerOptions: [5, 8, 10, 12], reflectorHeight: 0.40,
     wallGenerator: 'classic', primeTowerVolume: 27, swapTimeSec: 5, bedMm: [270, 270],
   },
   u1_02_hq: {
     id: 'u1_02_hq', nozzleMm: 0.2, layerHeight: 0.08, firstLayerHeight: 0.10,
-    opticalLayers: 5, opticalLayerOptions: [5, 6], reflectorHeight: 0.40,
+    opticalLayers: 10, opticalLayerOptions: [5, 8, 10, 12], reflectorHeight: 0.40,
     wallGenerator: 'classic', primeTowerVolume: 18, swapTimeSec: 5, bedMm: [270, 270],
   },
 };
@@ -138,14 +141,28 @@ export const deltaE00 = deltaE2000;
 
 export function normalizeBundleId(bundleId) {
   const s = String(bundleId ?? 'cmyw').toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (s.includes('backlit')) return 'backlit_cmyw';
+  if (s.includes('cmykdark') || s.includes('cmykblack') || s === 'cmyk' || s.includes('matteblack')) return 'cmyk_dark';
   if (s.includes('cmyg') || s.includes('gray') || s.includes('grey')) return 'cmyg';
   return 'cmyw'; // cmyw, fullspectrum, default
+}
+
+/** Bundle viewing mode: backlit_cmyw is transmissive (LED behind the stack). */
+export function bundleMode(bundleId) {
+  const b = normalizeBundleId(bundleId);
+  return {
+    bundleId: b,
+    transmissiveMode: b === 'backlit_cmyw',
+    mode: b === 'backlit_cmyw' ? 'transmissive' : 'reflective',
+  };
 }
 
 export function bundleFilaments(bundleId, overrides) {
   const b = normalizeBundleId(bundleId);
   const list = FILAMENTS.map((f) => ({ ...f }));
   if (b === 'cmyg') list[3] = { ...FILAMENT_GRAY };
+  if (b === 'cmyk_dark') list[3] = { ...FILAMENT_BLACK };
+  if (b === 'backlit_cmyw') list[3] = { ...FILAMENT_WHITE_DIFFUSER };
   if (overrides) applyFilamentOverrides(list, overrides);
   return list;
 }
@@ -241,6 +258,90 @@ export function predictStackLinearRGB(stack, layerParams, backingLin, layerThick
   return Rprev.map((v) => clamp(v, 0, 1));
 }
 
+/**
+ * Transmissive (backlit) 2-flux prediction: uniform white diffuser behind
+ * the stack shines through; observed linear RGB is the product of every
+ * layer's Kubelka-Munk transmittance (single pass, no reflector term).
+ */
+export function predictTransmissiveLinearRGB(stack, layerParams, layerThicknessMm) {
+  const out = [1, 1, 1];
+  for (const tool of stack) {
+    if (tool === -1 || tool === null || tool === undefined) continue;
+    const p = layerParams[tool];
+    const [, t] = kubelkaMunkLayer(p.rhoInf, p.tdMm, layerThicknessMm);
+    for (let c = 0; c < 3; c++) out[c] = clamp(out[c] * t[c], 0, 1);
+  }
+  return out;
+}
+
+// ---------- canonical deep stacks (v2.1, L >= 7) ----------
+
+function expandCounts(counts, order) {
+  const s = [];
+  for (const t of order) for (let i = 0; i < counts[t]; i++) s.push(t);
+  return s;
+}
+function interleaveCounts(counts, order = [0, 1, 2, 3]) {
+  const rem = counts.slice();
+  const s = [];
+  let progress = true;
+  while (progress) {
+    progress = false;
+    for (const t of order) {
+      if (rem[t] > 0) { s.push(t); rem[t]--; progress = true; }
+    }
+  }
+  return s;
+}
+/**
+ * Canonical stack set for deep palettes: for every filament-count
+ * composition (n0,n1,n2,n3) three optical orderings --
+ * chromatic-front (saturation), balanced-interleave (midtones),
+ * T4-front-tint (pastel/highlight) -- deduplicated.
+ */
+export function canonicalStacks(N) {
+  const seen = new Set();
+  const out = [];
+  const add = (s) => {
+    if (s.length !== N) return;
+    const k = s.join(',');
+    if (!seen.has(k)) { seen.add(k); out.push(s); }
+  };
+  // Shallow-padded family: every exhaustive 5-layer stack padded with T4
+  // reflector layers at the back. White layers over the white backing are
+  // the KM fixed point, so padded predictions reproduce the proven v2.0
+  // shallow gamut exactly -- the deep palette can never regress vs 5-layer
+  // (strict 3-order canonical measured worse on steel/e02: front-tool order
+  // effects are not captured by grouped/interleaved orders alone).
+  if (N > 5) {
+    for (let code = 0; code < 4 ** 5; code++) {
+      const s = new Array(N).fill(3);
+      let rem = code;
+      for (let i = 4; i >= 0; i--) { s[i] = rem % 4; rem = Math.floor(rem / 4); }
+      add(s);
+    }
+  }
+  for (let n0 = 0; n0 <= N; n0++) for (let n1 = 0; n1 <= N - n0; n1++) for (let n2 = 0; n2 <= N - n0 - n1; n2++) {
+    const counts = [n0, n1, n2, N - n0 - n1 - n2];
+    // Dominant chromatic tool leads: front layer dominates hue, so the most
+    // abundant C/M/Y must face the viewer (a fixed C-first order stains
+    // orange/red stacks pink via cyan's red absorption).
+    const chromaOrder = [0, 1, 2].sort((a, b) => counts[b] - counts[a] || a - b);
+    add(expandCounts(counts, [...chromaOrder, 3])); // chromatic-front
+    add(interleaveCounts(counts, [...chromaOrder, 3])); // balanced-interleave
+    add(expandCounts(counts, [3, ...chromaOrder])); // T4-front-tint
+    // Front-tool rotations of the three canonical families: KM layer order
+    // is not commutative, and measured deep palettes lost to the shallow
+    // baseline without front-colour diversity (e.g. grey 1,3,3,0,2 padded).
+    for (let r = 1; r < 4; r++) {
+      const rot = [0, 1, 2, 3].map((_, i) => (i + r) % 4);
+      add(expandCounts(counts, rot));
+      add(interleaveCounts(counts, rot));
+    }
+  }
+  return out;
+}
+
 function resolveProcess(options = {}) {
   const preset = PROCESS_PRESETS[options.processId] ?? PROCESS_PRESETS.u1_04_color_mixing;
   return {
@@ -278,14 +379,16 @@ function patchOverrideMap(customLut) {
 }
 
 /**
- * Build the full 4^N predicted palette for a bundle.
+ * Build the predicted palette for a bundle. L<=6: exhaustive 4^L.
+ * L>=7 (v2.1 deep): canonicalStacks(L) (~800-1300 stacks, fast solver).
  * @returns {{bundleId, opticalLayers, layerHeightMm, filaments, entries, byStack:Map, byCode:Array}}
  */
 const paletteCache = new Map();
 export function buildOpticalPalette(bundleId = 'cmyw', options = {}) {
   const bundle = normalizeBundleId(bundleId);
+  const { transmissiveMode } = bundleMode(bundle);
   const proc = resolveProcess(options);
-  const N = clamp(Math.round(proc.opticalLayers) || 5, 1, 8);
+  const N = clamp(Math.round(proc.opticalLayers) || 10, 1, 12);
   const filaments = bundleFilaments(bundle, options.customLut?.filaments ?? options.filamentOverrides);
   const cacheKey = [bundle, N, proc.layerHeight,
     filaments.map((f) => f.hex).join(','),
@@ -299,15 +402,50 @@ export function buildOpticalPalette(bundleId = 'cmyw', options = {}) {
   }));
   const backingLin = layerParams[3].rhoInf.slice();
   const overrides = patchOverrideMap(options.customLut);
-  const total = 4 ** N;
-  const entries = new Array(total);
+  // Precompute per-tool KM (r,t) once (was recomputed per layer per stack).
+  const layerRT = layerParams.map((p) => kubelkaMunkLayer(p.rhoInf, p.tdMm, proc.layerHeight));
+  const predictLin = transmissiveMode
+    ? (stack) => {
+        const out = [1, 1, 1];
+        for (const tool of stack) {
+          if (tool < 0) continue;
+          const [, t] = layerRT[tool];
+          for (let c = 0; c < 3; c++) out[c] = clamp(out[c] * t[c], 0, 1);
+        }
+        return out;
+      }
+    : (stack) => {
+        let Rprev = backingLin.slice();
+        for (let i = stack.length - 1; i >= 0; i--) {
+          const tool = stack[i];
+          if (tool < 0) continue;
+          const [r, t] = layerRT[tool];
+          for (let c = 0; c < 3; c++) {
+            const denom = 1 - r[c] * Rprev[c];
+            const v = denom > 1e-12 ? r[c] + (t[c] * t[c] * Rprev[c]) / denom : r[c];
+            Rprev[c] = clamp(Number.isFinite(v) ? v : 0, 0, 1);
+          }
+        }
+        return Rprev;
+      };
+  let stackList;
+  if (N <= 6) {
+    stackList = [];
+    for (let code = 0; code < 4 ** N; code++) {
+      const stack = new Array(N);
+      let rem = code;
+      // stack[0] changes slowest: decode base-4 with stack[N-1] as least significant
+      for (let i = N - 1; i >= 0; i--) { stack[i] = rem % 4; rem = Math.floor(rem / 4); }
+      stackList.push(stack);
+    }
+  } else {
+    stackList = canonicalStacks(N);
+  }
+  const entries = new Array(stackList.length);
   const byStack = new Map();
-  for (let code = 0; code < total; code++) {
-    const stack = new Array(N);
-    let rem = code;
-    // stack[0] changes slowest: decode base-4 with stack[N-1] as least significant
-    for (let i = N - 1; i >= 0; i--) { stack[i] = rem % 4; rem = Math.floor(rem / 4); }
-    const lin = predictStackLinearRGB(stack, layerParams, backingLin, proc.layerHeight);
+  for (let code = 0; code < stackList.length; code++) {
+    const stack = stackList[code];
+    const lin = predictLin(stack);
     let rgb = linearRgbToRgb(lin);
     let overridden = false;
     const ov = overrides.get(stack.join(',')) ?? overrides.get(`id:${code}`);
@@ -322,9 +460,15 @@ export function buildOpticalPalette(bundleId = 'cmyw', options = {}) {
   const result = {
     bundleId: bundle, opticalLayers: N, layerHeightMm: proc.layerHeight,
     reflectorHeightMm: proc.reflectorHeight, processId: proc.id, nozzleMm: proc.nozzleMm,
-    filaments, entries, byStack,
-    stackToCode(stack) { return stack.reduce((a, t) => a * 4 + (t < 0 ? 0 : t), 0); },
+    filaments, entries, byStack, layerParams, backingLin, transmissiveMode,
+    mode: transmissiveMode ? 'transmissive' : 'reflective',
+    solver: N <= 6 ? 'exhaustive' : 'canonical',
+    stackToCode(stack) {
+      const e = byStack.get(stack.join(','));
+      return e ? e.code : stack.reduce((a, t) => a * 4 + (t < 0 ? 0 : t), 0);
+    },
     predict(stack) { return byStack.get(stack.join(',')) ?? null; },
+    predictLinear(stack) { return predictLin(stack); },
   };
   paletteCache.set(cacheKey, result);
   return result;
@@ -416,7 +560,7 @@ function isNeutralOutcome(targetLab, predLab) {
   return cp <= Math.max(ct, 4) + 6 && predLab[1] <= 6;
 }
 
-function nearestPaletteEntry(palette, lab, topK = 8) {
+function nearestPaletteEntry(palette, lab, topK = 32) {
   // Stage 1: cheap Lab-euclidean pre-ranking, stage 2: exact CIEDE2000 refine.
   // Near-neutral targets search a wider candidate pool so a clean neutral
   // stack is not crowded out of the top-8 by saturated near-ties.
@@ -549,16 +693,26 @@ export function solveOpticalImage(rgba, w, h, options = {}) {
         // slots padded with the T4 reflector) under the same chroma-drift
         // penalty, so neutral targets can never drift magenta/lime.
         const atten = 0.82 ** recess;
+        const neutralTarget = Math.hypot(solved.lab[1], solved.lab[2]) < 16;
         let bestRecess = null, bestRecessScore = Infinity, bestRecessRgb = predictedRgb;
+        let fbRecess = null, fbRecessScore = Infinity, fbRecessRgb = predictedRgb;
         for (const e of palette.entries) {
           const lookupStack = [...e.stack.slice(recess), ...Array(recess).fill(3)].slice(0, N);
           const le = palette.byStack.get(lookupStack.join(','));
-          if (!le) continue;
-          const rgb = le.rgb.map((v) => Math.round(v * atten));
+          // Deep canonical palettes (L>=7) do not contain every padded stack:
+          // fall back to a direct optical prediction for off-palette remainders.
+          const rgb0 = le ? le.rgb : (palette.predictLinear ? linearRgbToRgb(palette.predictLinear(lookupStack)) : null);
+          if (!rgb0) continue;
+          const rgb = rgb0.map((v) => Math.round(v * atten));
           const pl = rgbToLab(rgb);
           const sc = penalizedScore(solved.lab, pl, deltaE2000(solved.lab, pl));
+          if (sc < fbRecessScore - 1e-9) { fbRecessScore = sc; fbRecess = e; fbRecessRgb = rgb; }
+          // Hard neutral guard (deep palettes: penalized score alone still
+          // allowed a*~10.5 magenta drift on #121524 at L=10/recess=1).
+          if (neutralTarget && !isNeutralOutcome(solved.lab, pl)) continue;
           if (sc < bestRecessScore - 1e-9) { bestRecessScore = sc; bestRecess = e; bestRecessRgb = rgb; }
         }
+        if (!bestRecess && fbRecess) { bestRecess = fbRecess; bestRecessRgb = fbRecessRgb; }
         const keep = bestRecess ? bestRecess.stack : stack;
         stack = Array.from({ length: N }, (_, i) => (i < recess ? -1 : keep[i]));
         predictedRgb = bestRecessRgb;
@@ -748,32 +902,53 @@ export function solveSolid4Image(rgba, w, h, options = {}) {
   };
 }
 
-/** Benchmark solid4 vs cmyw vs cmyg in one call. */
+/** Benchmark solid4 vs cmyw vs cmyg vs cmyk_dark vs backlit_cmyw (+ shallow5 baseline). */
 export function compareBundles(rgba, w, h, options = {}) {
   const solid = solveSolid4Image(rgba, w, h, options);
   const cmyw = solveOpticalImage(rgba, w, h, { ...options, bundleId: 'cmyw' });
   const cmyg = solveOpticalImage(rgba, w, h, { ...options, bundleId: 'cmyg' });
-  const bestBundle = cmyw.stats.meanDeltaE2000 <= cmyg.stats.meanDeltaE2000 ? cmyw : cmyg;
+  const cmykDark = solveOpticalImage(rgba, w, h, { ...options, bundleId: 'cmyk_dark' });
+  const backlit = solveOpticalImage(rgba, w, h, { ...options, bundleId: 'backlit_cmyw' });
+  const shallow5 = solveOpticalImage(rgba, w, h, { ...options, bundleId: 'cmyw', opticalLayers: 5 });
+  // Recommended = best reflective bundle (backlit is a different illumination
+  // condition, reported separately).
+  const reflective = [cmyw, cmyg, cmykDark];
+  const bestBundle = reflective.reduce((a, b) => (b.stats.meanDeltaE2000 < a.stats.meanDeltaE2000 ? b : a));
   const recommendedBundle = bestBundle.bundleId;
   const solidMean = solid.stats.meanDeltaE2000;
+  const shallowImprovement = shallow5.stats.meanDeltaE2000 > 0
+    ? (shallow5.stats.meanDeltaE2000 - cmyw.stats.meanDeltaE2000) / shallow5.stats.meanDeltaE2000 : 0;
   return {
     solid4: { stats: solid.stats, paletteRgb: solid.paletteRgb },
     cmyw: { stats: cmyw.stats, bundleId: 'cmyw' },
     cmyg: { stats: cmyg.stats, bundleId: 'cmyg' },
-    results: solid4Result(solid, cmyw, cmyg),
+    cmyk_dark: { stats: cmykDark.stats, bundleId: 'cmyk_dark' },
+    backlit_cmyw: { stats: backlit.stats, bundleId: 'backlit_cmyw', transmissiveMode: true },
+    shallow5_cmyw: { stats: shallow5.stats, bundleId: 'cmyw', opticalLayers: 5 },
+    results: solid4Result(solid, cmyw, cmyg, cmykDark, backlit, shallow5),
     recommendedBundle,
-    recommended: recommendedBundle === 'cmyw' ? cmyw : cmyg,
+    recommended: bestBundle,
     solidMeanDeltaE2000: solidMean,
     bestMeanDeltaE2000: bestBundle.stats.meanDeltaE2000,
+    deepVsShallow: {
+      shallow5MeanDeltaE00: shallow5.stats.meanDeltaE2000,
+      deep10MeanDeltaE00: cmyw.stats.meanDeltaE2000,
+      deltaMeanDeltaE00: shallow5.stats.meanDeltaE2000 - cmyw.stats.meanDeltaE2000,
+      improvementRate: shallowImprovement,
+      improvementPercent: shallowImprovement * 100,
+    },
     improvementRate: solidMean > 0 ? (solidMean - bestBundle.stats.meanDeltaE2000) / solidMean : 0,
     improvementPercent: solidMean > 0 ? ((solidMean - bestBundle.stats.meanDeltaE2000) / solidMean) * 100 : 0,
     solid, cmywResult: cmyw, cmygResult: cmyg,
+    cmykDarkResult: cmykDark, backlitResult: backlit, shallow5Result: shallow5,
   };
 }
-function solid4Result(solid, cmyw, cmyg) {
-  return {
-    solid4: solid.stats, cmyw: cmyw.stats, cmyg: cmyg.stats,
-  };
+function solid4Result(solid, cmyw, cmyg, cmykDark, backlit, shallow5) {
+  const r = { solid4: solid.stats, cmyw: cmyw.stats, cmyg: cmyg.stats };
+  if (cmykDark) r.cmyk_dark = cmykDark.stats;
+  if (backlit) r.backlit_cmyw = backlit.stats;
+  if (shallow5) r.shallow5_cmyw = shallow5.stats;
+  return r;
 }
 
 /**
@@ -781,7 +956,7 @@ function solid4Result(solid, cmyw, cmyg) {
  * layerStats: array of per-layer {byToolhead|counts} or {layers:[...]} or an
  * object with totalToolChanges. Counts are ESTIMATES for the AMS side.
  */
-export function estimateU1VsSingleNozzle(layerStats, totalDepthMm = 2.0, nozzleMm = 0.4, options = {}) {
+export function estimateU1VsSingleNozzle(layerStats, totalDepthMm = 2.4, nozzleMm = 0.4, options = {}) {
   let layers = [];
   let explicitChanges = null;
   if (Array.isArray(layerStats)) layers = layerStats;

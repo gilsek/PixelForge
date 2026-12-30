@@ -93,7 +93,7 @@ const TOOL_META = [
   { id: 'T1', name: 'Cyan', sku: '34267', hexCmyw: '00C3FF' },
   { id: 'T2', name: 'Magenta', sku: '34268', hexCmyw: 'F54399' },
   { id: 'T3', name: 'Yellow', sku: '34269', hexCmyw: 'FAE727' },
-  { id: 'T4', name: 'White', sku: '34266', hexCmyw: 'F5F4F2', hexCmyg: '9199A4', skuCmyg: '34265' },
+  { id: 'T4', name: 'White', sku: '34266', hexCmyw: 'F5F4F2', hexCmyg: '9199A4', skuCmyg: '34265', hexDark: '181A1F', skuDark: 'MATTE-BLACK', nameDark: 'Black', nameBacklit: 'White_Diffuser' },
 ];
 
 function meshVertices(mesh) {
@@ -110,6 +110,8 @@ function meshTriangles(mesh) {
 export async function exportU13mf(meshResult, meta = {}) {
   const bundleId = meta.bundleId ?? meshResult.bundleId ?? 'cmyw';
   const isGray = String(bundleId).toLowerCase().includes('cmyg') || String(bundleId).toLowerCase().includes('gray');
+  const isDark = String(bundleId).toLowerCase().replace(/[^a-z0-9]/g, '').includes('cmykdark');
+  const isBacklit = String(bundleId).toLowerCase().includes('backlit');
   const title = meta.title ?? meta.name ?? 'PixelForge Full Spectrum';
   const meshes = meshResult.meshes ?? [];
   const byTool = new Map();
@@ -117,6 +119,7 @@ export async function exportU13mf(meshResult, meta = {}) {
 
   const displayOf = (t) => {
     const mm = TOOL_META[t];
+    if (t === 3 && isDark) return mm.hexDark;
     if (t === 3 && isGray) return mm.hexCmyg;
     // meta-provided filament hex overrides
     const ov = meta.filaments?.[t] ?? meta.filaments?.[mm.id];
@@ -127,8 +130,8 @@ export async function exportU13mf(meshResult, meta = {}) {
     const m = byTool.get(t);
     if (m?.name) return m.name;
     const mm = TOOL_META[t];
-    const sku = t === 3 && isGray ? mm.skuCmyg : mm.sku;
-    const nm = t === 3 && isGray ? 'Gray' : mm.name;
+    const sku = t === 3 && isDark ? mm.skuDark : t === 3 && isGray ? mm.skuCmyg : mm.sku;
+    const nm = t === 3 && isDark ? mm.nameDark : t === 3 && isBacklit ? mm.nameBacklit : t === 3 && isGray ? 'Gray' : mm.name;
     return `${mm.id}_${nm}_${sku}`;
   };
 

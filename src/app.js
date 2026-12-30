@@ -5,7 +5,7 @@ import { SWORD_PRESETS } from './presets.js';
 import { RAW_ARTWORK_SAMPLE } from './raw_sample.js';
 import { detectNeedsPixelize, pixelizeArtwork } from './pixelize.js';
 import {
-  FILAMENTS, FILAMENT_GRAY, PROCESS_PRESETS, bundleFilaments,
+  FILAMENTS, FILAMENT_GRAY, FILAMENT_BLACK, PROCESS_PRESETS, bundleFilaments,
   solveOpticalImage, solveSolid4Image, compareBundles,
   estimateU1VsSingleNozzle, deltaE2000, rgbToLab,
 } from './optical.js';
@@ -28,7 +28,7 @@ const state = {
   compare: null,
   mesh: null,
   meshVerify: null,
-  bundle: 'cmyw',
+  bundle: 'backlit_cmyw',
   lut: null,
   calibManifest: null,
   viewer: null,
@@ -221,8 +221,9 @@ function runPipeline() {
     const t0 = performance.now();
     const cmp = compareBundles(processed.rgba, processed.w, processed.h, optBase);
     state.compare = cmp;
-    if (state.pendingRawSync && cmp.recommendedBundle && cmp.recommendedBundle !== 'solid4') {
-      applyBundle(cmp.recommendedBundle);
+    if (state.pendingRawSync) {
+      // Raw-art showcase: auto-select Backlit CMYW (LED) for maximum impact.
+      applyBundle('backlit_cmyw');
       state.pendingRawSync = false;
     }
 
@@ -230,7 +231,9 @@ function runPipeline() {
       state.solidResult = cmp.solid;
       state.solved = syntheticSolid(cmp.solid, optBase);
     } else {
-      state.solved = state.bundle === 'cmyg' ? cmp.cmygResult : cmp.cmywResult;
+      state.solved = state.bundle === 'cmyg' ? cmp.cmygResult
+        : state.bundle === 'cmyk_dark' ? cmp.cmykDarkResult
+        : state.bundle === 'backlit_cmyw' ? cmp.backlitResult : cmp.cmywResult;
       state.solidResult = cmp.solid;
     }
 
@@ -279,6 +282,11 @@ function paintCanvas(canvas, rgba, w, h) {
 function drawCanvases() {
   const p = state.processed, s = state.solved;
   if (!p || !s) return;
+  const isBacklit = state.bundle === 'backlit_cmyw';
+  const pf = $('previewFigure'), bb = $('backlitBadge');
+  if (pf) pf.classList.toggle('backlit-glow', isBacklit);
+  if (bb) bb.hidden = !isBacklit;
+  const pv = $('canvasPreview'); if (pv) pv.classList.toggle('backlit-canvas', isBacklit);
   paintCanvas($('canvasSource'), p.rgba, p.w, p.h);
   paintCanvas($('canvasPreview'), s.previewRgba, s.width, s.height);
   $('capSource').textContent = state.raw && state.raw.isRawArtwork && $('optPixelize').checked && p.detect.needsPixelize
@@ -326,19 +334,24 @@ function buildZMap() {
   const proc = processPreset();
   const lh = proc.layerHeight || 0.10;
   const reflH = proc.reflectorHeight || 0.40;
-  const isGray = state.bundle === 'cmyg' || s.bundleId === 'cmyg';
-  const legend = $('zmapLegend');
-  if (legend) {
-    legend.innerHTML = '';
+  const effBundle = state.bundle === 'solid4' ? 'cmyw' : s.bundleId;
+  const isGray = effBundle === 'cmyg';
+  const isDark = effBundle === 'cmyk_dark';
+  const t4Short = isDark ? 'K' : isGray ? 'G' : 'W';
+  const t4Label = isDark ? 'T4 Black (#181A1F)' : isGray ? 'T4 Gray (#9199A4)' : 'T4 White (#F5F4F2)';
+  const t4Hex = isDark ? '#181A1F' : isGray ? '#9199A4' : '#F5F4F2';
+  const legendEl = $('zmapLegend');
+  if (legendEl) {
+    legendEl.innerHTML = '';
     const items = [
       ['T1 Cyan (#00C3FF)', '#00C3FF'], ['T2 Magenta (#F54399)', '#F54399'],
       ['T3 Yellow (#FAE727)', '#FAE727'],
-      [isGray ? 'T4 Gray (#9199A4)' : 'T4 White (#F5F4F2)', isGray ? '#9199A4' : '#F5F4F2'],
+      [t4Label, t4Hex],
     ];
     for (const [txt, hex] of items) {
       const sp = document.createElement('span'); sp.className = 'lg';
-      sp.innerHTML = `<span class="sw" style="background:${hex}"></span>${txt}`;
-      legend.appendChild(sp);
+      sp.innerHTML = `<span class="sw" style="background:${hex};${isDark ? 'border-color:#e8ebf0' : ''}"></span>${txt}`;
+      legendEl.appendChild(sp);
     }
   }
   const zfmt = (v) => `${v.toFixed(2)}`;
@@ -367,10 +380,10 @@ function buildZMap() {
     });
   }
   const reflZ0 = N * lh, reflZ1 = reflZ0 + reflH;
-  mk(`Reflector (T4 ${isGray ? 'G' : 'W'})`, `Reflector (T4) · ${zfmt(reflZ0)}–${zfmt(reflZ1)}mm`, (i) => (s.stacks[i] ? toolColor(3, state.bundle === 'solid4' ? 'cmyw' : s.bundleId) : null));
-  const totalDepthMm = state.mesh ? state.mesh.totalDepthMm : Number($('optTotalDepth').value) || 2.0;
+  mk(`Reflector (T4 ${t4Short})`, `Reflector (T4 ${t4Short}) · ${zfmt(reflZ0)}–${zfmt(reflZ1)}mm`, (i) => (s.stacks[i] ? toolColor(3, state.bundle === 'solid4' ? 'cmyw' : s.bundleId) : null));
+  const totalDepthMm = state.mesh ? state.mesh.totalDepthMm : Number($('optTotalDepth').value) || 2.4;
   const backingH = Math.max(0, totalDepthMm - reflZ1);
-  mk('Backing (T4)', `Backing (T4) · ${zfmt(reflZ1)}–${zfmt(reflZ1 + backingH)}mm`, (i) => (s.stacks[i] ? '#4A5668' : null));
+  mk(`Backing (T4 ${t4Short})`, `Backing (T4 ${t4Short}) · ${zfmt(reflZ1)}–${zfmt(reflZ1 + backingH)}mm`, (i) => (s.stacks[i] ? '#4A5668' : null));
 }
 
 // ----------------------------------------------------------------- quant cards
@@ -383,9 +396,11 @@ function updateBestBadges() {
 
 function updateBundleHint() {
   const hints = {
-    cmyw: 'CMYW (White reflector) — best for vivid/saturated sprites.',
-    cmyg: 'CMYG (Gray reflector) — darker, more muted output; wins on neutral/dark art.',
-    solid4: 'Baseline: 4 solid colors only, no optical mixing. Compare its ΔE against Full Spectrum below.',
+    cmyw: 'Full Spectrum White (CMYW) — Reflective Deep · T4 White #F5F4F2. Best for vivid/saturated sprites.',
+    cmyg: 'Full Spectrum Gray (CMYG) — Reflective Dark-Neutral · T4 Gray #9199A4. Darker, more muted; wins on neutral/dark art.',
+    cmyk_dark: 'CMYK-Dark (K Black) — Matte Black · T4 Black #181A1F, deep #121524 outlines; highlights warm-tinted.',
+    backlit_cmyw: 'Backlit CMYW (LED) — Transmissive Lightbox · same official CMYW spools backlit by LED diffuser — highest contrast & saturation!',
+    solid4: '4-Color Solid (Baseline) — Legacy non-mixing 4-color baseline.',
   };
   $('bundleHint').textContent = hints[state.bundle] || '';
   document.querySelectorAll('.swatches .swatch[data-gray]')?.forEach(() => {});
@@ -395,37 +410,43 @@ function updateBundleHint() {
 function renderSwatches() {
   const wrap = $('filamentSwatches');
   wrap.innerHTML = '';
-  const list = state.bundle === 'cmyg'
-    ? [...FILAMENTS.slice(0, 3), FILAMENT_GRAY]
-    : FILAMENTS;
+  const base = [...FILAMENTS.slice(0, 3)];
+  const t4 = state.bundle === 'cmyg' ? FILAMENT_GRAY : state.bundle === 'cmyk_dark' ? FILAMENT_BLACK : FILAMENTS[3];
+  const list = [...base, t4];
   for (const f of list) {
     const d = document.createElement('div'); d.className = 'swatch';
-    const tdLabel = f.id === 'T4'
-      ? (state.bundle === 'cmyg' ? 'TD 8.8' : 'TD 6.5')
-      : `TD ${f.tdMm}`;
-    d.innerHTML = `<span class="sw" style="background:${f.hex}"></span><strong>${f.id}</strong> ${f.name}<br><span class="sku">SKU ${f.sku} · ${tdLabel}</span>`;
+    const isT4 = f.id === 'T4' && f === t4;
+    const swStyle = isT4 && state.bundle === 'cmyk_dark' ? 'background:#181A1F;border:2px solid #e8ebf0' : `background:${f.hex}`;
+    d.innerHTML = `<span class="sw" style="${swStyle}"></span><strong>${f.id}</strong> ${f.name}${isT4 && state.bundle === 'backlit_cmyw' ? ' <span class="mini-badge backlit-badge">LED Backlit</span>' : ''}<br><span class="sku">SKU ${f.sku} · TD ${f.tdMm}</span>`;
     wrap.appendChild(d);
   }
   const note = document.createElement('div'); note.className = 'swatch';
   note.innerHTML = state.bundle === 'cmyg'
-    ? '<span class="sku">T4<br>Gray 34265 · TD 8.8</span>'
-    : '<span class="sku">T4 alternate<br>Gray 34265 · TD 8.8</span>';
+    ? '<span class="sku">T4 alternate<br>White 34266 · TD 6.5</span>'
+    : state.bundle === 'cmyk_dark'
+      ? '<span class="sku">T4 alternate<br>White 34266 · Gray 34265</span>'
+      : '<span class="sku">T4 alternate<br>Gray 34265 · TD 8.8</span>';
   wrap.appendChild(note);
 }
 
 function updateQuantCards() {
   const cmp = state.compare, s = state.solved, mesh = state.mesh;
   if (!cmp || !s) return;
-  const label = { solid4: '4-Color Solid', cmyw: 'Full Spectrum White (CMYW)', cmyg: 'Full Spectrum Gray (CMYG)' };
+  const label = { solid4: '4-Color Solid', shallow5_cmyw: 'v2.0 Shallow CMYW (5L · 0.5mm)', cmyw: 'v2.1 Deep CMYW (10L)', cmyg: 'v2.1 Deep CMYG (10L)', cmyk_dark: 'CMYK-Dark (10L · K)', backlit_cmyw: 'Backlit CMYW (10L · LED)' };
   const rows = [
     ['solid4', cmp.solid4.stats],
+    ['shallow5_cmyw', cmp.shallow5_cmyw.stats],
     ['cmyw', cmp.cmyw.stats],
     ['cmyg', cmp.cmyg.stats],
+    ['cmyk_dark', cmp.cmyk_dark.stats],
+    ['backlit_cmyw', cmp.backlit_cmyw.stats],
   ];
+  const deepBadge = cmp.deepVsShallow && typeof cmp.deepVsShallow.improvementPercent === 'number'
+    ? ` <span class="mini-badge deep-badge">-${cmp.deepVsShallow.improvementPercent.toFixed(1)}% vs 5L</span>` : '';
   const tbody = $('bundleTable').querySelector('tbody');
   tbody.innerHTML = rows.map(([key, st]) => {
     const rec = key === cmp.recommendedBundle;
-    return `<tr class="${rec ? 'recommended' : ''}"><td>${label[key]}</td><td class="mono">${fmt(st.meanDeltaE00)}</td><td class="mono">${fmt(st.p95DeltaE00)}</td><td class="mono">${st.uniqueColors}</td><td class="badge-cell">${rec ? '<span class="mini-badge">Best ΔE</span>' : ''}</td></tr>`;
+    return `<tr class="${rec ? 'recommended' : ''}"><td>${label[key]}${key === 'cmyw' ? deepBadge : ''}</td><td class="mono">${fmt(st.meanDeltaE00)}</td><td class="mono">${fmt(st.p95DeltaE00)}</td><td class="mono">${st.uniqueColors}</td><td class="badge-cell">${rec ? '<span class="mini-badge">Best ΔE</span>' : ''}</td></tr>`;
   }).join('');
 
   const layerStats = s.layerStats || (cmp[state.bundle === 'solid4' ? 'solid4' : state.bundle]?.layerStats);
@@ -470,14 +491,17 @@ function updateQuantCards() {
 function stackLabel(stack, bundleId) {
   if (!stack) return '<span class="muted">transparent / no stack</span>';
   const fils = bundleFilaments(bundleId === 'solid4' ? 'cmyw' : bundleId);
-  const isGray = bundleId === 'cmyg';
+  const eff = bundleId === 'solid4' ? 'cmyw' : bundleId;
+  const t4Letter = eff === 'cmyg' ? 'G' : eff === 'cmyk_dark' ? 'K' : 'W';
   return stack.map((t, li) => {
     if (t < 0) return `<span class="stack-chip">void</span>`;
-    const letter = t === 3 ? (isGray ? 'G' : 'W') : TOOL_LETTER[t];
+    const letter = t === 3 ? t4Letter : TOOL_LETTER[t];
     const name = fils[t] ? `${fils[t].id} ${letter}` : `T${t + 1}`;
     const hex = fils[t] ? fils[t].hex : '#888';
-    const t4Style = t === 3 ? `;background:${hex};color:#111` : '';
-    return `<span class="stack-chip" title="layer ${li + 1}" style="border-color:${hex}${t4Style}">${name}</span>`;
+    const isK = t === 3 && eff === 'cmyk_dark';
+    const t4Style = t === 3 ? (isK ? `;background:#181A1F;color:#fff;border-color:#e8ebf0` : `;background:${hex};color:#111`) : '';
+    const backlitMark = t === 3 && eff === 'backlit_cmyw' ? ' 💡' : '';
+    return `<span class="stack-chip" title="layer ${li + 1}" style="border-color:${hex}${t4Style}">${name}${backlitMark}</span>`;
   }).join(' ');
 }
 
@@ -529,7 +553,7 @@ function attachLoupe(canvas, isPreview) {
   });
   canvas.addEventListener('pointerleave', () => {
     if (cursorBox) cursorBox.style.display = 'none';
-    $('loupe').innerHTML = '<span class="muted">Hover over the simulated print to inspect ΔE<sub>00</sub> &amp; exact 5-layer toolhead stack.</span>';
+    $('loupe').innerHTML = '<span class="muted">Hover over the simulated print to inspect ΔE<sub>00</sub> &amp; exact optical-layer toolhead stack.</span>';
   });
 }
 
@@ -657,7 +681,7 @@ async function loadBenchmark() {
       const nonMan = vm ? (vm.totalNonManifoldEdges ?? (vm.results || []).reduce((a, r) => a + (r.nonManifoldEdges || 0), 0)) : undefined;
       const manifoldTxt = vm && vm.ok === true && (nonMan === 0 || nonMan === undefined) ? '<span class="manifold-pass">PASS (0 err)</span>' : (vm ? 'Fail' : '—');
       const totalLayers = sl ? sl.totalLayers : undefined;
-      const layersTxt = typeof totalLayers === 'number' ? `${totalLayers} (${meshInfo.opticalLayers ?? 5} opt)` : `${meshInfo.opticalLayers ?? '—'} opt`;
+      const layersTxt = typeof totalLayers === 'number' ? `${totalLayers} (${meshInfo.opticalLayers ?? data.config?.opticalLayers ?? '—'} opt)` : `${meshInfo.opticalLayers ?? data.config?.opticalLayers ?? '—'} opt`;
       rows.push(`<tr><td>${escapeHtml(p.name || rec.name || p.id)}</td><td>${escapeHtml(recBundle)}</td><td class="mono">${layersTxt}</td><td class="mono">${sl ? sl.totalToolChanges : '—'}</td><td class="mono">${sl ? fmtTime(sl.estimatedTimeSec) : '—'}</td><td class="mono">${sl && typeof sl.totalFilamentG === 'number' ? sl.totalFilamentG.toFixed(2) + ' g' : '—'}</td><td class="mono">${manifoldTxt}</td><td class="mono">${typeof recMean === 'number' ? recMean.toFixed(2) : '—'}</td><td class="mono">${saved}</td></tr>`);
     }
     const cal = data.calibrationTile;
@@ -667,11 +691,34 @@ async function loadBenchmark() {
       const calVm = cal.manifold && cal.manifold.verifyMeshResult ? cal.manifold.verifyMeshResult : null;
       const calNonMan = calVm ? (calVm.totalNonManifoldEdges ?? (calVm.results || []).reduce((a, r) => a + (r.nonManifoldEdges || 0), 0)) : undefined;
       const calManifoldTxt = calVm && calVm.ok === true && (calNonMan === 0 || calNonMan === undefined) ? '<span class="manifold-pass">PASS (0 err)</span>' : (calVm ? 'Fail' : '—');
-      const calLayersTxt = sl && typeof sl.totalLayers === 'number' ? `${sl.totalLayers} (${mi.opticalLayers ?? 5} opt)` : `${mi.opticalLayers ?? 5} opt`;
+      const calLayersTxt = sl && typeof sl.totalLayers === 'number' ? `${sl.totalLayers} (${mi.opticalLayers ?? cal.opticalLayers ?? data.config?.opticalLayers ?? '—'} opt)` : `${mi.opticalLayers ?? cal.opticalLayers ?? data.config?.opticalLayers ?? '—'} opt`;
       rows.push(`<tr><td>64-Patch Calibration Tile</td><td>cmyw</td><td class="mono">${calLayersTxt}</td><td class="mono">${sl ? sl.totalToolChanges : '—'}</td><td class="mono">${sl ? fmtTime(sl.estimatedTimeSec) : '—'}</td><td class="mono">${sl && typeof sl.totalFilamentG === 'number' ? sl.totalFilamentG.toFixed(2) + ' g' : '—'}</td><td class="mono">${calManifoldTxt}</td><td class="mono">—</td><td class="mono">—</td></tr>`);
     }
     if (!rows.length) throw new Error('No preset slices in benchmark file');
     tbody.innerHTML = rows.join('');
+    // Iteration log (Trial 1 → 2 → 3)
+    const iterBody = document.querySelector('#iterationTable tbody');
+    if (iterBody) {
+      const ic = data.iterationComparison || {};
+      const trialLabel = (key) => key.startsWith('v2_0') ? 'Trial 2' : key.startsWith('v2_1') ? 'Trial 3' : 'Trial 1';
+      const irows = [];
+      for (const p of presets) {
+        const entry = ic[p.id];
+        const cfgs = entry && Array.isArray(entry.configs) ? entry.configs : [];
+        // Trial 1 row from preset bundles/slices (legacy 4-color)
+        const b = p.bundles || {};
+        // Trial 1 Legacy was only actually sliced/measured for the Steel anchor
+        // (124 swaps · 1h 43m 39s · 3.72g); never duplicate it onto other presets.
+        if (p.id === 'steel_anchor' && b.solid4) irows.push(`<tr><td>${escapeHtml(p.name || p.id)}</td><td class="mono">Trial 1</td><td>Legacy 4-Color</td><td class="mono">—</td><td class="mono">124</td><td class="mono">${fmtTime(1 * 3600 + 43 * 60 + 39)}</td><td class="mono">${fmt(b.solid4.meanDeltaE00)}</td><td class="mono">—</td></tr>`);
+        for (const c of cfgs) {
+          const sl = c.slice && c.slice.sliced ? c.slice.sliced : null;
+          const vm = c.manifold && c.manifold.verifyMeshResult ? c.manifold.verifyMeshResult : null;
+          const manTxt = vm && vm.ok ? '<span class="manifold-pass">PASS (0 err)</span>' : vm ? 'Fail' : '—';
+          irows.push(`<tr><td>${escapeHtml(p.name || p.id)}</td><td class="mono">${trialLabel(c.key)}</td><td>${escapeHtml(c.label || c.key)}</td><td class="mono">${sl ? sl.totalLayers : '—'}</td><td class="mono">${sl ? sl.totalToolChanges : '—'}</td><td class="mono">${sl ? fmtTime(sl.estimatedTimeSec) : '—'}</td><td class="mono">${fmt(c.stats && c.stats.meanDeltaE00)}</td><td class="mono">${manTxt}</td></tr>`);
+        }
+      }
+      iterBody.innerHTML = irows.length ? irows.join('') : '<tr><td colspan="8" class="muted">No iterationComparison data</td></tr>';
+    }
     const fmtUtc = (iso) => {
       const d = new Date(iso);
       if (Number.isNaN(d.getTime())) return '';
@@ -680,7 +727,7 @@ async function loadBenchmark() {
     };
     const when = data.generatedAt ? fmtUtc(data.generatedAt) : '';
     const ver = (data.presets && data.presets[0] && data.presets[0].slices && data.presets[0].slices[0] && data.presets[0].slices[0].slice && data.presets[0].slices[0].slice.sliced && data.presets[0].slices[0].slice.sliced.slicerVersion) || 'Snapmaker Orca 2.4.3';
-    const verClean = ver.replace(/^generated by\s+/i, '');
+    const verClean = ver.replace(/^generated by\s+/i, '').replace(/\s+on\s+\d{4}-\d{2}-\d{2}.*$/, '');
     intro.textContent = `${verClean.includes('Orca') ? verClean : 'Snapmaker Orca 2.4.3'}${when ? ' · ' + when : ''} — headless slicing of every preset + the 64-patch tile with official U1 profiles: printer "Snapmaker U1 (0.4 nozzle)", process "0.10mm Color Mixing @Snapmaker U1", filament "Snapmaker PLA Full Spectrum @U1".`;
   } catch (err) {
     tbody.innerHTML = `<tr><td colspan="9" class="muted">Benchmark data not loaded (${escapeHtml(err.message)}). Run <span class="mono">node scripts/benchmark_u1_orca.mjs</span> to generate benchmarks/u1_orca_benchmark.json, then reload — or view the numbers in the live ΔE strip above.</td></tr>`;
@@ -696,7 +743,7 @@ function syncOutputs() {
   $('outGridHeight').textContent = `${$('optGridHeight').value}px`;
   $('outMaxColors').textContent = $('optMaxColors').value;
   $('outSwordLength').textContent = `${$('optSwordLength').value}mm`;
-  $('outTotalDepth').textContent = `${Number($('optTotalDepth').value).toFixed(1)}mm`;
+  $('outTotalDepth').textContent = `${Number($('optTotalDepth').value).toFixed(2)}mm`;
   $('outExplode').textContent = `${$('optExplode').value}%`;
 }
 
@@ -709,6 +756,7 @@ function wire() {
   attachLoupe($('canvasPreview'), true);
 
   $('btnTryRaw').addEventListener('click', async () => {
+    applyBundle('backlit_cmyw');
     $('optPixelize').checked = true;
     await loadDataUrl(RAW_ARTWORK_SAMPLE.dataUrl, RAW_ARTWORK_SAMPLE.name, true);
   });
