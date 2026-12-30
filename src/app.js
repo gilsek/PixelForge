@@ -28,7 +28,8 @@ const state = {
   compare: null,
   mesh: null,
   meshVerify: null,
-  bundle: 'backlit_cmyw',
+  bundle: 'zsplit_cmykw',
+  kZoneLayers: 1,
   lut: null,
   calibManifest: null,
   viewer: null,
@@ -152,6 +153,7 @@ function readOpticalOptions(bundleId) {
     microRecessLayers: Number($('optRecess').value),
     outlineNoDither: $('optPreserveOutlines').checked,
     customLut: state.lut || undefined,
+    kZoneLayers: state.kZoneLayers,
   };
 }
 function processPreset() { return PROCESS_PRESETS[$('optProcess').value] || PROCESS_PRESETS.u1_04_color_mixing; }
@@ -176,6 +178,7 @@ function buildMeshFor(solved) {
     faceUp: $('optOrientation').value === 'face-up',
     printabilityGuard: $('optGuard').checked,
     keyringLoop: $('optKeyring').checked,
+    kZoneLayers: solved.kZoneLayers ?? solved.stackPlan?.kZoneLayers ?? state.kZoneLayers,
   });
 }
 
@@ -222,8 +225,8 @@ function runPipeline() {
     const cmp = compareBundles(processed.rgba, processed.w, processed.h, optBase);
     state.compare = cmp;
     if (state.pendingRawSync) {
-      // Raw-art showcase: auto-select Backlit CMYW (LED) for maximum impact.
-      applyBundle('backlit_cmyw');
+      // Raw-art showcase: flagship Z-Split 5-Color CMYKW (1x M600, No LED).
+      applyBundle('zsplit_cmykw');
       state.pendingRawSync = false;
     }
 
@@ -233,7 +236,8 @@ function runPipeline() {
     } else {
       state.solved = state.bundle === 'cmyg' ? cmp.cmygResult
         : state.bundle === 'cmyk_dark' ? cmp.cmykDarkResult
-        : state.bundle === 'backlit_cmyw' ? cmp.backlitResult : cmp.cmywResult;
+        : state.bundle === 'backlit_cmyw' ? cmp.backlitResult
+        : state.bundle === 'zsplit_cmykw' ? cmp.zsplitResult : cmp.cmywResult;
       state.solidResult = cmp.solid;
     }
 
@@ -311,6 +315,8 @@ function feedViewer() {
     faceDown: $('optOrientation').value !== 'face-up',
     layerHeightMm: processPreset().layerHeight,
     reflectorHeightMm: processPreset().reflectorHeight,
+    kZoneLayers: s.kZoneLayers ?? s.stackPlan?.kZoneLayers ?? state.kZoneLayers,
+    pauseInfo: s.pauseInfo ?? s.stackPlan?.pauseInfo ?? null,
     backingHeightMm: state.mesh ? state.mesh.backingHeightMm : undefined,
     totalDepthMm: state.mesh ? state.mesh.totalDepthMm : Number($('optTotalDepth').value),
     zLevels: state.mesh ? state.mesh.zLevels : undefined,
@@ -322,8 +328,10 @@ function feedViewer() {
 
 function toolColor(t, bundleId) {
   const fils = bundleFilaments(bundleId === 'solid4' ? 'cmyw' : (bundleId || state.bundle));
+  if (t === 4) return '#181A1F'; // T4A K (zsplit Zone A)
   return fils[t] ? fils[t].hex : '#888';
 }
+const isZSplitBundle = (b) => String(b || '').toLowerCase().replace(/[^a-z0-9]/g, '').includes('zsplit');
 
 function buildZMap() {
   const grid = $('zmapGrid');
@@ -337,20 +345,31 @@ function buildZMap() {
   const effBundle = state.bundle === 'solid4' ? 'cmyw' : s.bundleId;
   const isGray = effBundle === 'cmyg';
   const isDark = effBundle === 'cmyk_dark';
-  const t4Short = isDark ? 'K' : isGray ? 'G' : 'W';
+  const isZSplit = isZSplitBundle(effBundle);
+  const kz = isZSplit ? (s.kZoneLayers ?? state.kZoneLayers ?? 1) : null;
+  const t4Short = isZSplit ? 'W' : isDark ? 'K' : isGray ? 'G' : 'W';
   const t4Label = isDark ? 'T4 Black (#181A1F)' : isGray ? 'T4 Gray (#9199A4)' : 'T4 White (#F5F4F2)';
   const t4Hex = isDark ? '#181A1F' : isGray ? '#9199A4' : '#F5F4F2';
   const legendEl = $('zmapLegend');
   if (legendEl) {
     legendEl.innerHTML = '';
-    const items = [
+    const items = isZSplit ? [
+      ['T1 Cyan (#00C3FF)', '#00C3FF'], ['T2 Magenta (#F54399)', '#F54399'],
+      ['T3 Yellow (#FAE727)', '#FAE727'],
+      ['T4A Black K (#181A1F)', '#181A1F'], ['T4B White W (#F5F4F2)', '#F5F4F2'],
+    ] : [
       ['T1 Cyan (#00C3FF)', '#00C3FF'], ['T2 Magenta (#F54399)', '#F54399'],
       ['T3 Yellow (#FAE727)', '#FAE727'],
       [t4Label, t4Hex],
     ];
     for (const [txt, hex] of items) {
       const sp = document.createElement('span'); sp.className = 'lg';
-      sp.innerHTML = `<span class="sw" style="background:${hex};${isDark ? 'border-color:#e8ebf0' : ''}"></span>${txt}`;
+      sp.innerHTML = `<span class="sw" style="background:${hex};${(isDark || txt.startsWith('T4A')) ? 'border-color:#e8ebf0' : ''}"></span>${txt}`;
+      legendEl.appendChild(sp);
+    }
+    if (isZSplit) {
+      const sp = document.createElement('span'); sp.className = 'lg';
+      sp.innerHTML = `<span class="m600-badge">T4A Black K (L1${kz === 2 ? '–L2' : ''}) → M600 Pause → T4B White W (L${kz + 1}–L${N})</span>`;
       legendEl.appendChild(sp);
     }
   }
@@ -372,6 +391,11 @@ function buildZMap() {
     cell.append(c, cap); grid.appendChild(cell);
   };
   for (let l = 0; l < N; l++) {
+    if (isZSplit && l === kz) {
+      const badge = document.createElement('div'); badge.className = 'zmap-cell zmap-pause';
+      badge.innerHTML = `<span class="m600-badge">⚙ M600 Swap</span><span class="tiny muted">T4: K → W · ${(kz * lh).toFixed(2)}mm</span>`;
+      grid.appendChild(badge);
+    }
     mk(`L${l + 1}`, `L${l + 1} · ${zfmt(l * lh)}–${zfmt((l + 1) * lh)}mm`, (i) => {
       const st = s.stacks[i];
       if (!st) return null;
@@ -401,8 +425,15 @@ function updateBundleHint() {
     cmyk_dark: 'CMYK-Dark (K Black) — Matte Black · T4 Black #181A1F, deep #121524 outlines; highlights warm-tinted.',
     backlit_cmyw: 'Backlit CMYW (LED) — Transmissive Lightbox · same official CMYW spools backlit by LED diffuser — highest contrast & saturation!',
     solid4: '4-Color Solid (Baseline) — Legacy non-mixing 4-color baseline.',
+    zsplit_cmykw: 'U1 Z-Split 5-Color CMYKW (1× M600 · No LED) — T4A Black K in L1, one M600 pause swaps T4 to White for L2–L24. Best reflective ΔE, $0 hardware mod.',
   };
   $('bundleHint').textContent = hints[state.bundle] || '';
+  const isZS = state.bundle === 'zsplit_cmykw';
+  const kzEl = $('kzonePicker'); if (kzEl) kzEl.hidden = !isZS;
+  const bar = $('zsplitBar');
+  if (bar) { const Nloc = Number($('optOpticalLayers')?.value) || 10; const kz = state.kZoneLayers;
+    bar.textContent = `T1 C · T2 M · T3 Y · T4A K (L1${kz === 2 ? '–L2' : ''}) → M600 → T4B W (L${kz + 1}–L${Nloc + 14})`; }
+  document.querySelectorAll('.kzone-chip').forEach((c) => c.classList.toggle('active', Number(c.dataset.kzone) === state.kZoneLayers));
   document.querySelectorAll('.swatches .swatch[data-gray]')?.forEach(() => {});
   renderSwatches();
 }
@@ -412,16 +443,22 @@ function renderSwatches() {
   wrap.innerHTML = '';
   const base = [...FILAMENTS.slice(0, 3)];
   const t4 = state.bundle === 'cmyg' ? FILAMENT_GRAY : state.bundle === 'cmyk_dark' ? FILAMENT_BLACK : FILAMENTS[3];
-  const list = [...base, t4];
+  const isZS = state.bundle === 'zsplit_cmykw';
+  const list = isZS ? [...base,
+    { id: 'T4A', name: 'Black K', hex: '#181A1F', sku: 'MATTE-BLACK', tdMm: 0.6 },
+    { id: 'T4B', name: 'White W', hex: '#F5F4F2', sku: '34266', tdMm: 6.5 }] : [...base, t4];
   for (const f of list) {
     const d = document.createElement('div'); d.className = 'swatch';
     const isT4 = f.id === 'T4' && f === t4;
-    const swStyle = isT4 && state.bundle === 'cmyk_dark' ? 'background:#181A1F;border:2px solid #e8ebf0' : `background:${f.hex}`;
+    const isT4A = f.id === 'T4A';
+    const swStyle = (isT4 && state.bundle === 'cmyk_dark') || isT4A ? 'background:#181A1F;border:2px solid #e8ebf0' : `background:${f.hex}`;
     d.innerHTML = `<span class="sw" style="${swStyle}"></span><strong>${f.id}</strong> ${f.name}${isT4 && state.bundle === 'backlit_cmyw' ? ' <span class="mini-badge backlit-badge">LED Backlit</span>' : ''}<br><span class="sku">SKU ${f.sku} · TD ${f.tdMm}</span>`;
     wrap.appendChild(d);
   }
   const note = document.createElement('div'); note.className = 'swatch';
-  note.innerHTML = state.bundle === 'cmyg'
+  note.innerHTML = state.bundle === 'zsplit_cmykw'
+    ? '<span class="sku">1× M600 @ 0.10mm<br>T4: Black K → White 34266</span>'
+    : state.bundle === 'cmyg'
     ? '<span class="sku">T4 alternate<br>White 34266 · TD 6.5</span>'
     : state.bundle === 'cmyk_dark'
       ? '<span class="sku">T4 alternate<br>White 34266 · Gray 34265</span>'
@@ -432,21 +469,25 @@ function renderSwatches() {
 function updateQuantCards() {
   const cmp = state.compare, s = state.solved, mesh = state.mesh;
   if (!cmp || !s) return;
-  const label = { solid4: '4-Color Solid', shallow5_cmyw: 'v2.0 Shallow CMYW (5L · 0.5mm)', cmyw: 'v2.1 Deep CMYW (10L)', cmyg: 'v2.1 Deep CMYG (10L)', cmyk_dark: 'CMYK-Dark (10L · K)', backlit_cmyw: 'Backlit CMYW (10L · LED)' };
+  const label = { solid4: '4-Color Solid', shallow5_cmyw: 'v2.0 Shallow CMYW (5L · 0.5mm)', cmyw: 'v2.1 Deep CMYW (10L)', cmyg: 'v2.1 Deep CMYG (10L)', cmyk_dark: 'CMYK-Dark (10L · K)', zsplit_cmykw: 'v2.2 Stock U1 Z-Split CMYKW (1× M600 · No LED)', backlit_cmyw: 'Backlit CMYW (10L · LED)' };
   const rows = [
     ['solid4', cmp.solid4.stats],
     ['shallow5_cmyw', cmp.shallow5_cmyw.stats],
     ['cmyw', cmp.cmyw.stats],
     ['cmyg', cmp.cmyg.stats],
     ['cmyk_dark', cmp.cmyk_dark.stats],
+    ['zsplit_cmykw', cmp.zsplit_cmykw.stats],
     ['backlit_cmyw', cmp.backlit_cmyw.stats],
   ];
   const deepBadge = cmp.deepVsShallow && typeof cmp.deepVsShallow.improvementPercent === 'number'
     ? ` <span class="mini-badge deep-badge">-${cmp.deepVsShallow.improvementPercent.toFixed(1)}% vs 5L</span>` : '';
+  const bestRefl = cmp.bestReflectiveBundle || cmp.recommendedBundle;
   const tbody = $('bundleTable').querySelector('tbody');
   tbody.innerHTML = rows.map(([key, st]) => {
     const rec = key === cmp.recommendedBundle;
-    return `<tr class="${rec ? 'recommended' : ''}"><td>${label[key]}${key === 'cmyw' ? deepBadge : ''}</td><td class="mono">${fmt(st.meanDeltaE00)}</td><td class="mono">${fmt(st.p95DeltaE00)}</td><td class="mono">${st.uniqueColors}</td><td class="badge-cell">${rec ? '<span class="mini-badge">Best ΔE</span>' : ''}</td></tr>`;
+    const isBestRefl = key === bestRefl;
+    const badge = isBestRefl ? '<span class="mini-badge best-badge">Best Reflective ΔE</span>' : (rec ? '<span class="mini-badge best-badge">Best ΔE</span>' : '');
+    return `<tr class="${rec || isBestRefl ? 'recommended' : ''}"><td>${label[key]}${key === 'cmyw' ? deepBadge : ''}</td><td class="mono">${fmt(st.meanDeltaE00)}</td><td class="mono">${fmt(st.p95DeltaE00)}</td><td class="mono">${st.uniqueColors}</td><td class="badge-cell">${badge}</td></tr>`;
   }).join('');
 
   const layerStats = s.layerStats || (cmp[state.bundle === 'solid4' ? 'solid4' : state.bundle]?.layerStats);
@@ -493,12 +534,14 @@ function stackLabel(stack, bundleId) {
   const fils = bundleFilaments(bundleId === 'solid4' ? 'cmyw' : bundleId);
   const eff = bundleId === 'solid4' ? 'cmyw' : bundleId;
   const t4Letter = eff === 'cmyg' ? 'G' : eff === 'cmyk_dark' ? 'K' : 'W';
+  const isZS = isZSplitBundle(eff);
   return stack.map((t, li) => {
     if (t < 0) return `<span class="stack-chip">void</span>`;
     const letter = t === 3 ? t4Letter : TOOL_LETTER[t];
-    const name = fils[t] ? `${fils[t].id} ${letter}` : `T${t + 1}`;
-    const hex = fils[t] ? fils[t].hex : '#888';
-    const isK = t === 3 && eff === 'cmyk_dark';
+    const name = isZS && t === 4 ? 'T4A K' : isZS && t === 3 ? 'T4B W'
+      : (fils[t] ? `${fils[t].id} ${letter}` : `T${t + 1}`);
+    const hex = t === 4 ? '#181A1F' : (fils[t] ? fils[t].hex : '#888');
+    const isK = (t === 3 && eff === 'cmyk_dark') || (isZS && t === 4);
     const t4Style = t === 3 ? (isK ? `;background:#181A1F;color:#fff;border-color:#e8ebf0` : `;background:${hex};color:#111`) : '';
     const backlitMark = t === 3 && eff === 'backlit_cmyw' ? ' 💡' : '';
     return `<span class="stack-chip" title="layer ${li + 1}" style="border-color:${hex}${t4Style}">${name}${backlitMark}</span>`;
@@ -696,11 +739,11 @@ async function loadBenchmark() {
     }
     if (!rows.length) throw new Error('No preset slices in benchmark file');
     tbody.innerHTML = rows.join('');
-    // Iteration log (Trial 1 → 2 → 3)
+    // Iteration log (Trial 1 → 2 → 3 → 4)
     const iterBody = document.querySelector('#iterationTable tbody');
     if (iterBody) {
       const ic = data.iterationComparison || {};
-      const trialLabel = (key) => key.startsWith('v2_0') ? 'Trial 2' : key.startsWith('v2_1') ? 'Trial 3' : 'Trial 1';
+      const trialLabel = (key) => key.includes('v2_2') || key.includes('zsplit') ? 'Trial 4' : key.startsWith('v2_0') ? 'Trial 2' : key.startsWith('v2_1') ? 'Trial 3' : 'Trial 1';
       const irows = [];
       for (const p of presets) {
         const entry = ic[p.id];
@@ -756,7 +799,7 @@ function wire() {
   attachLoupe($('canvasPreview'), true);
 
   $('btnTryRaw').addEventListener('click', async () => {
-    applyBundle('backlit_cmyw');
+    applyBundle('zsplit_cmykw');
     $('optPixelize').checked = true;
     await loadDataUrl(RAW_ARTWORK_SAMPLE.dataUrl, RAW_ARTWORK_SAMPLE.name, true);
   });
@@ -788,6 +831,15 @@ function wire() {
     btn.addEventListener('click', () => {
       document.querySelectorAll('.bundle-btn').forEach((b) => b.classList.toggle('active', b === btn));
       state.bundle = btn.dataset.bundle;
+      updateBundleHint();
+      recompute();
+    });
+  });
+
+  document.querySelectorAll('.kzone-chip').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      state.kZoneLayers = Number(chip.dataset.kzone) || 1;
+      document.querySelectorAll('.kzone-chip').forEach((c) => c.classList.toggle('active', c === chip));
       updateBundleHint();
       recompute();
     });

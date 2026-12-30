@@ -7,7 +7,7 @@ Live demo: <https://gilsek.github.io/PixelForge/>
 PixelForge is a client-side Sprite-to-3MF compiler for the Snapmaker U1. Drop in a pixel-art
 sprite (or a high-resolution illustration, which it dot-pixelizes first), and it solves the
 artwork into a physical multilayer Kubelka-Munk optical stack printed with the U1's four
-SnapSwap toolheads, then meshes and exports a manifold-verified Snapmaker Orca 3MF. Default v2.1
+SnapSwap toolheads, then meshes and exports a manifold-verified Snapmaker Orca 3MF. Default v2.2 flagship is **Stock U1 Z-Split 5-Color CMYKW (1x M600, No LED, 0 USD hardware mod)**: layer L1 prints Matte Black K on T4, a single M600 pause at 0.10mm swaps ONLY T4 to Official Full Spectrum White (34266) for L2-L24. Default v2.1
 is **10 optical layers (1.00mm) + 0.40mm reflector + 1.00mm backing = 2.40mm total (24 layers @
 0.10mm)**. No artwork
 ever leaves the browser; there is no build step and no runtime dependency — plain HTML, CSS and
@@ -51,7 +51,7 @@ PixelForge makes that workflow usable for flat pixel art:
   | T4 | White (CMYW bundle) | 34266 | 6.5 |
   | T4 | Gray (CMYG bundle) | 34265 | 8.8 |
 
-  You can pick among five bundles — **Full Spectrum White (CMYW)** reflective deep (T4 White
+  The flagship is **U1 Z-Split 5-Color CMYKW (1x M600, No LED)** - five physical colors (T1 C, T2 M, T3 Y, T4A K, M600, T4B W) on the stock 4-extruder U1, no LED and no hardware mod. You can also pick among five other bundles — **Full Spectrum White (CMYW)** reflective deep (T4 White
   `#F5F4F2`), **Full Spectrum Gray (CMYG)** reflective dark-neutral (T4 Gray `#9199A4`),
   **CMYK-Dark (K Black)** matte black (T4 Black `#181A1F`), **Backlit CMYW (LED)** transmissive
   lightbox (same CMYW spools backlit — highest contrast/saturation), and the legacy
@@ -108,25 +108,22 @@ printer **Snapmaker U1 (0.4 nozzle)**, process **0.10mm Color Mixing @Snapmaker 
 **Snapmaker PLA Full Spectrum @U1**, keep the wall generator on **classic** (not Arachne), and
 print face-down on the Smooth PEI plate.
 
-## v2.1 iteration log (trial and error)
+## v2.2 iteration log (trial and error) - Trial 1 to 4
 
 - **Trial 1 — Legacy 4-Color:** solid towers per color; honest baseline (124 swaps on the anchor
   preset class, only 4 output colors). ΔE is the worst of all configs.
 - **Trial 2 — v2.0 Shallow 5L (0.50mm optical, 2.0mm total):** mixing works, but 0.5mm of
   translucent stack washes out ("물빠짐") — saturated colors desaturate toward the reflector and
   neutrals drift. Canonical shallow palettes capped the achievable chroma.
+- **Trial 4 - v2.2 Stock U1 Z-Split 5-Color CMYKW (1x M600, No LED):** K-Zone L1 (0.10mm, Best DE) in Matte Black, one M600 pause, then White Zone B. Verified in Snapmaker Orca 2.4.3: Steel Sword (Anchor) 26 swaps, 35m 30s, 2.01g, DE 9.65; Flame Blade 34 swaps, 1h 41m 34s, 3.11g, DE 10.00; all 7 presets PASS (0 err), 24 layers.
 - **Trial 3 — v2.1 Deep 10L (1.00mm optical, 2.40mm total):** the canonical deep solver
   (10 layers, 4<sup>10</sup> stack space pruned to a canonical palette) plus two new bundles
   fixes the washout: **CMYK-Dark** reaches deep blacks (matte-black T4, `#121524`-class outlines
   at L* < 15, warm-tinted highlights) and **Backlit CMYW (LED)** switches the model to
   transmissive lightbox mode for neon contrast/saturation. Live `compareBundles` now evaluates
-  six rows: `solid4`, `shallow5_cmyw`, deep `cmyw`, deep `cmyg`, `cmyk_dark`, `backlit_cmyw`.
+  seven rows: `solid4`, `shallow5_cmyw`, deep `cmyw`, deep `cmyg`, `cmyk_dark`, `backlit_cmyw`, and the flagship `zsplit_cmykw` (best reflective on Steel/Flame).
 
-Latest **Snapmaker Orca 2.4.3** verified numbers live in
-`benchmarks/u1_orca_benchmark.json` (regenerated 2026-12-30, `config.version: v2.1-deep10`,
-10 optical layers, 2.4mm total): e.g. Flame Blade deep CMYW reaches mean ΔE<sub>00</sub> 10.72
-(vs 11.59 shallow-5L, -7.5%, and 29.16 for 4-Color Solid) with a 24-layer manifold-PASS Orca
-slice; the page-bottom **Iteration Log** table renders Trial 1 → 2 → 3 per preset from
+Latest **Snapmaker Orca 2.4.3** verified numbers live in benchmarks/u1_orca_benchmark.json (regenerated 2026-12-30, config.version: v2.2-zsplit-cmykw, 10 optical layers, 2.4mm total): Trial 4 Z-Split reaches Steel mean DE 9.65 (26 swaps, 35m 30s, 2.01g) and Flame Blade DE 10.00 (34 swaps, 1h 41m 34s, 3.11g), all 7 presets PASS (0 err) / 24 layers; the page-bottom Iteration Log table renders Trial 1 to 4 per preset from
 `iterationComparison` (Orca-verified layers/swaps/time vs theoretical-TD ΔE). The 3D viewer and
 Z-Layer Toolhead Map label 10-layer stacks without overlap (L1/L3/L5/L7/L10 + Reflector/Backing
 in the viewer; 12 cards via `repeat(auto-fit, minmax(125px, 1fr))` in the map).

@@ -74,11 +74,20 @@
     <section class="panel" aria-labelledby="stage2Title">
       <h2 id="stage2Title"><span class="stage-num">2</span> Snapmaker U1 Full Spectrum <span class="panel-file mono">optical.js · mesher.js</span></h2>
       <div class="bundle-switch" role="radiogroup" aria-label="Filament bundle">
-        <button type="button" data-bundle="cmyw" class="bundle-btn">Full Spectrum White (CMYW)</button>
+        <button type="button" data-bundle="zsplit_cmykw" class="bundle-btn active">U1 Z-Split 5-Color CMYKW (1× M600 · No LED)<span class="mini-badge" data-best-for="zsplit_cmykw" hidden>Best Reflective ΔE</span></button>
+        <button type="button" data-bundle="cmyw" class="bundle-btn">Full Spectrum White (CMYW)<span class="mini-badge" data-best-for="cmyw" hidden>Best ΔE</span></button>
         <button type="button" data-bundle="cmyg" class="bundle-btn">Full Spectrum Gray (CMYG)<span class="mini-badge" data-best-for="cmyg" hidden>Best ΔE</span></button>
-        <button type="button" data-bundle="solid4" class="bundle-btn">4-Color Solid (Baseline)<span class="mini-badge" data-best-for="solid4" hidden>Best ΔE</span></button>
         <button type="button" data-bundle="cmyk_dark" class="bundle-btn">CMYK-Dark (K Black)<span class="mini-badge" data-best-for="cmyk_dark" hidden>Best ΔE</span></button>
-        <button type="button" data-bundle="backlit_cmyw" class="bundle-btn active">Backlit CMYW (LED)</button>
+        <button type="button" data-bundle="backlit_cmyw" class="bundle-btn">Backlit CMYW (LED Option)</button>
+        <button type="button" data-bundle="solid4" class="bundle-btn">4-Color Solid (Baseline)<span class="mini-badge" data-best-for="solid4" hidden>Best ΔE</span></button>
+      </div>
+      <div id="kzonePicker" class="kzone-picker" hidden>
+        <span class="kzone-title">K-Zone Depth</span>
+        <div class="btn-row" role="radiogroup" aria-label="K-Zone depth">
+          <button type="button" data-kzone="1" class="chip kzone-chip active">L1 · 0.10mm (Best ΔE)</button>
+          <button type="button" data-kzone="2" class="chip kzone-chip">L1–L2 · 0.20mm (Deepest K)</button>
+        </div>
+        <div id="zsplitBar" class="zsplit-bar mono">T1 C · T2 M · T3 Y · T4A K (L1) → M600 → T4B W (L2–L24)</div>
       </div>
       <p class="hint" id="bundleHint">CMYW recommended for vivid sprites — see ΔE strip below.</p>
       <div id="filamentSwatches" class="swatches" aria-label="Official Snapmaker filaments"></div>
@@ -158,7 +167,7 @@
               <button type="button" data-tool="0" class="chip chip-t1">T1</button>
               <button type="button" data-tool="1" class="chip chip-t2">T2</button>
               <button type="button" data-tool="2" class="chip chip-t3">T3</button>
-              <button type="button" data-tool="3" class="chip chip-t4">T4</button>
+              <button type="button" data-tool="3" class="chip chip-t4" title="T4 — zsplit: T4A K + T4B W together">T4</button>
             </div>
             <div class="btn-row">
               <label class="check inline"><input type="checkbox" id="optComposite"> Composite</label>
@@ -221,6 +230,9 @@
           <li>Process: <span class="mono">0.10mm Color Mixing @Snapmaker U1</span> (or <span class="mono">0.08mm High Quality</span> for the 0.2mm nozzle).</li>
           <li>Filament per toolhead: <span class="mono">Snapmaker PLA Full Spectrum @U1</span> — T1 Cyan SKU 34267 · T2 Magenta 34268 · T3 Yellow 34269 · T4 White 34266 / Gray 34265.</li>
           <li>Wall generator: <span class="mono">classic</span> (do not use Arachne here — Arachne shrinks thin optical features and can break the stack logic).</li>
+          <li>Z-Split 5-Color CMYKW (flagship): <span class="mono">1. Import the 5-part 4-extruder .3mf into Snapmaker Orca 2.4.3 (T1=C, T2=M, T3=Y, T4=Matte Black K).</span></li>
+          <li><span class="mono">2. In Preview, right-click Layer 2 (z = 0.20mm start, right after L1 0.10mm) → <strong>Add Pause (M600)</strong>.</span></li>
+          <li><span class="mono">3. At the single pause, swap ONLY T4 from Matte Black (K) to Official Full Spectrum White (34266) — 0 hardware mods, no LED needed! (Zero-pause automation also works with Sidecar MMU / BoxTurtle · AFC-Klipper.)</span></li>
           <li>Print <strong>Face-Down on the Smooth PEI plate</strong>: the viewing side is the bottom of the built plate, so the first optical layer you see in the viewer is printed first. Flip the finished part over to view it.</li>
         </ul>
       </div>
@@ -236,8 +248,8 @@
     <tr><th>Layers</th><th>Total Swaps</th><th>Est. Time</th><th>Filament</th><th>Manifold</th><th>Mean ΔE<sub>00</sub></th><th>vs 4-Color Saved</th></tr></thead>
     <tbody><tr><td colspan="9" class="muted">Loading benchmarks/u1_orca_benchmark.json …</td></tr></tbody>
   </table></div>
-  <h3 style="margin-top:18px">Iteration Log — Trial 1 → Trial 2 → Trial 3</h3>
-  <p class="hint">Trial 1 Legacy 4-Color (124 swaps) → Trial 2 v2.0 Shallow 5L · 0.5mm → Trial 3 v2.1 Deep 10L / CMYK-Dark / Backlit CMYW.</p>
+  <h3 style="margin-top:18px">Iteration Log — Trial 1 → Trial 2 → Trial 3 → Trial 4</h3>
+  <p class="hint">Trial 1 Legacy 4-Color (124 swaps) → Trial 2 v2.0 Shallow 5L · 0.5mm → Trial 3 v2.1 Deep 10L / CMYK-Dark / Backlit CMYW → Trial 4 v2.2 Stock U1 Z-Split 5-Color CMYKW (1× M600, No LED).</p>
   <div class="table-scroll"><table class="data-table" id="iterationTable">
     <thead><tr><th>Preset</th><th>Trial</th><th>Config</th><th colspan="3">Snapmaker Orca 2.4.3 Sliced (Verified)</th><th colspan="2">Optical Model (Theoretical TD)</th></tr>
     <tr><th></th><th></th><th></th><th>Layers</th><th>Total Swaps</th><th>Est. Time</th><th>Mean ΔE<sub>00</sub></th><th>Manifold</th></tr></thead>

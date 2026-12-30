@@ -8,7 +8,7 @@ import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 
 import { SWORD_PRESETS } from '../src/presets.js';
-import { compareBundles, solveOpticalImage, rgbToLab } from '../src/optical.js';
+import { compareBundles, solveOpticalImage, rgbToLab, ZSPLIT_DEFAULT_KZONE_LAYERS } from '../src/optical.js';
 import { buildToolheadMeshes, verifyMeshResult, verifyManifold } from '../src/mesher.js';
 import { exportU13mf } from '../src/export3mf.js';
 import { generateCalibrationTile } from '../src/calibration.js';
@@ -202,7 +202,7 @@ function manifoldView(meshResult) {
   let v = null; try { v = verifyMeshResult(meshResult); } catch (e) { v = { error: String(e.message || e) }; }
   const per = (meshResult.meshes || []).map(mh => {
     let mv = null; try { mv = verifyManifold(mh); } catch (e) { mv = { error: String(e.message || e) }; }
-    return { toolhead: mh.toolhead ?? mh.index, name: mh.name, triangles: mh.triangleCount ?? (mh.triangles || []).length, manifold: mv };
+    return { toolhead: mh.toolhead ?? mh.index, extruder: mh.extruder ?? null, name: mh.name, triangles: mh.triangleCount ?? (mh.triangles || []).length, manifold: mv };
   });
   return { verifyMeshResult: v, perToolhead: per, warnings: meshResult.warnings || [] };
 }
@@ -224,6 +224,7 @@ async function buildAndSlice({ id, name, stackPlan, bundleId, pitchMm, label, no
   const sl = slice3mf(f3, safe, opticalCapMm);
   return {
     id, name, label, note: note || null, bundleId, pitchMm: +pitchMm.toFixed(4),
+    kZoneLayers: meshResult.kZoneLayers ?? null, pauseInfo: meshResult.pauseInfo ?? null,
     mesh: { widthMm: meshResult.widthMm, heightMm: meshResult.heightMm, totalDepthMm: meshResult.totalDepthMm, opticalLayers: meshResult.opticalLayers, triangles: (meshResult.meshes || []).reduce((a, m) => a + (m.triangleCount ?? (m.triangles || []).length), 0) },
     manifold, threeMfBytes: bytes.length, meshMs, exportMs, slice: sl,
   };
@@ -235,7 +236,7 @@ async function main() {
   const result = {
     generatedAt: new Date().toISOString(), orcaExe: ORCA_EXE,
     profiles: { machine: MACHINE, process: PROCESS, filament: FILAMENT },
-    config: { lengthMm: LENGTH_MM, processId: PROCESS_ID, opticalLayers: OPTICAL_LAYERS, faceDown: true, layerHeightMm: LAYER_H, version: 'v2.1-deep10' },
+    config: { lengthMm: LENGTH_MM, processId: PROCESS_ID, opticalLayers: OPTICAL_LAYERS, faceDown: true, layerHeightMm: LAYER_H, version: 'v2.2-zsplit-cmykw', zsplitKZoneLayers: ZSPLIT_DEFAULT_KZONE_LAYERS, zsplitPause: { toolhead: 'T4', fromFilament: 'Matte Black (K)', toFilament: 'Full Spectrum White (34266)', pauseAfterLayer: ZSPLIT_DEFAULT_KZONE_LAYERS, pauseBeforeLayer: ZSPLIT_DEFAULT_KZONE_LAYERS + 1, pauseZMm: +(ZSPLIT_DEFAULT_KZONE_LAYERS * LAYER_H).toFixed(2) } },
     presets: [], calibrationTile: null, iterationComparison: {}, errors: [],
   };
   try {
@@ -247,13 +248,21 @@ async function main() {
         const pitchMm = LENGTH_MM / Math.max(width, height);
         const rec = { id: preset.id, name: preset.name, code: preset.code, width, height, pitchMm: +pitchMm.toFixed(4),
           bundles: { solid4: statsView(cmp.solid4.stats), cmyw: statsView(cmp.cmyw.stats), cmyg: statsView(cmp.cmyg.stats),
-            cmyk_dark: statsView(cmp.cmyk_dark.stats), backlit_cmyw: statsView(cmp.backlit_cmyw.stats), shallow5_cmyw: statsView(cmp.shallow5_cmyw.stats) },
+            cmyk_dark: statsView(cmp.cmyk_dark.stats), backlit_cmyw: statsView(cmp.backlit_cmyw.stats), shallow5_cmyw: statsView(cmp.shallow5_cmyw.stats),
+            zsplit_cmykw: statsView(cmp.zsplit_cmykw.stats) },
+          bestReflectiveBundle: cmp.bestReflectiveBundle,
+          zsplitKZoneComparison: {
+            kZoneLayers1: statsView(solveOpticalImage(rgba, width, height, { bundleId: 'zsplit_cmykw', kZoneLayers: 1, processId: PROCESS_ID, opticalLayers: OPTICAL_LAYERS }).stats),
+            kZoneLayers2: statsView(solveOpticalImage(rgba, width, height, { bundleId: 'zsplit_cmykw', kZoneLayers: 2, processId: PROCESS_ID, opticalLayers: OPTICAL_LAYERS }).stats),
+            defaultKZoneLayers: ZSPLIT_DEFAULT_KZONE_LAYERS,
+          },
           deepVsShallow: cmp.deepVsShallow,
           recommendedBundle: cmp.recommendedBundle,
           neutralDrift: { cmyw: neutralDriftStats(rgba, width, height, cmp.cmywResult), cmyg: neutralDriftStats(rgba, width, height, cmp.cmygResult),
-            cmyk_dark: neutralDriftStats(rgba, width, height, cmp.cmykDarkResult), backlit_cmyw: neutralDriftStats(rgba, width, height, cmp.backlitResult) },
+            cmyk_dark: neutralDriftStats(rgba, width, height, cmp.cmykDarkResult), backlit_cmyw: neutralDriftStats(rgba, width, height, cmp.backlitResult),
+            zsplit_cmykw: neutralDriftStats(rgba, width, height, cmp.zsplitResult) },
           slices: [] };
-        const solveFor = (b) => b === 'cmyg' ? cmp.cmygResult : b === 'cmyk_dark' ? cmp.cmykDarkResult : b === 'backlit_cmyw' ? cmp.backlitResult : b === 'shallow5_cmyw' ? cmp.shallow5Result : cmp.cmywResult;
+        const solveFor = (b) => b === 'cmyg' ? cmp.cmygResult : b === 'cmyk_dark' ? cmp.cmykDarkResult : b === 'backlit_cmyw' ? cmp.backlitResult : b === 'shallow5_cmyw' ? cmp.shallow5Result : b === 'zsplit_cmykw' ? cmp.zsplitResult : cmp.cmywResult;
         const planFor = (b) => { const s = solveFor(b); return (s && (s.stackPlan || s)); };
         rec.slices.push(await buildAndSlice({ id: preset.id, name: preset.name, stackPlan: planFor(cmp.recommendedBundle), bundleId: cmp.recommendedBundle, pitchMm, label: `${preset.id}_rec_${cmp.recommendedBundle}`, note: 'recommended' }));
         // steel_anchor always records a cmyg representative slice (as the
@@ -263,6 +272,8 @@ async function main() {
         if (forced && forced !== cmp.recommendedBundle) {
           rec.slices.push(await buildAndSlice({ id: preset.id, name: preset.name, stackPlan: planFor(forced), bundleId: forced, pitchMm, label: `${preset.id}_forced_${forced}`, note: `forced representative ${forced}` }));
         }
+        // v2.2: every preset gets a real Snapmaker Orca zsplit_cmykw slice (1x M600, stock U1).
+        rec.slices.push(await buildAndSlice({ id: preset.id, name: preset.name, stackPlan: planFor('zsplit_cmykw'), bundleId: 'zsplit_cmykw', pitchMm, label: `${preset.id}_zsplit_zsplit_cmykw`, note: 'v2.2 Z-Split 5-Color CMYKW · 1× M600, No LED' }));
         // v2.1 iteration comparison: shallow5 vs deep10 vs cmyk_dark vs backlit (dE + real Orca slices)
         if (preset.id === 'steel_anchor' || preset.id === 'e02_fire') {
           const iterConfigs = [
@@ -270,6 +281,7 @@ async function main() {
             { key: 'v2_1_deep10_cmyw', label: 'v2.1 Deep 10-Layer (1.00mm, 2.4mm total)', bundleId: 'cmyw', opticalLayers: 10, solved: cmp.cmywResult, opticalCapMm: 1.0 },
             { key: 'v2_1_cmyk_dark10', label: 'v2.1 CMYK-Dark 10-Layer', bundleId: 'cmyk_dark', opticalLayers: 10, solved: cmp.cmykDarkResult, opticalCapMm: 1.0 },
             { key: 'v2_1_backlit10', label: 'v2.1 Backlit CMYW 10-Layer', bundleId: 'backlit_cmyw', opticalLayers: 10, solved: cmp.backlitResult, opticalCapMm: 1.0 },
+            { key: 'v2_2_zsplit_cmykw_trial4', label: 'Trial 4 — v2.2 Stock U1 Z-Split 5-Color CMYKW · 1× M600, No LED', bundleId: 'zsplit_cmykw', opticalLayers: 10, solved: cmp.zsplitResult, opticalCapMm: 1.0 },
           ];
           const configs = [];
           for (const cfg of iterConfigs) {

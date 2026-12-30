@@ -58,8 +58,18 @@ function normalizeData(raw) {
     for (let i = 0; i < filaments.length; i++) base[i] = { ...base[i], ...filaments[i] };
     filaments = base;
   }
-  filaments = filaments.slice(0, 4);
+  const bundleRaw0 = String(raw.bundleId || raw.bundle || (raw.stackPlan && raw.stackPlan.bundleId) || '').toLowerCase();
+  const isZSplit0 = bundleRaw0.includes('zsplit');
+  filaments = filaments.slice(0, isZSplit0 ? 5 : 4);
   while (filaments.length < 4) filaments.push({ ...DEFAULT_FILAMENTS[filaments.length] });
+  if (isZSplit0 && filaments.length < 5) filaments.push({ id: 'T4', name: 'Black', hex: '#181A1F' });
+  const kZoneLayers = isZSplit0 ? clamp(Math.round(raw.kZoneLayers ?? raw.zoneLayers ?? (raw.stackPlan && raw.stackPlan.kZoneLayers) ?? (raw.pauseInfo && raw.pauseInfo.pauseAfterLayer) ?? 1) || 1, 1, 99) : null;
+  const pauseInfo = isZSplit0 ? (raw.pauseInfo || (raw.stackPlan && raw.stackPlan.pauseInfo) || {
+    enabled: true, toolhead: 'T4', fromFilament: 'Matte Black (K)',
+    toFilament: 'Full Spectrum White (34266)', pauseAfterLayer: kZoneLayers,
+    pauseBeforeLayer: kZoneLayers + 1,
+    pauseZMm: +(kZoneLayers * (Number(raw.layerHeightMm || raw.layerHeight) || 0.10)).toFixed(2),
+  }) : null;
 
   // Optical layers as Int8Array per layer (tool 0..3, -1 void/recess, -2 empty pixel).
   let layers = null;
@@ -117,6 +127,7 @@ function normalizeData(raw) {
     backingHeightMm: Number(raw.backingHeightMm || raw.backingHeight) || (raw.totalDepthMm ? Math.max(0.1, Number(raw.totalDepthMm) - opticalCount * (Number(layerHeightMm) || 0.10) - (Number(reflectorMm) || 0.40)) : 1.10),
     compositeRgba: comp && comp.length >= nPx * 4 ? comp : null,
     toolSwaps: raw.toolSwaps ?? raw.stats ?? null,
+    isZSplit: isZSplit0, kZoneLayers, pauseInfo,
   };
 }
 function zRangeOf(z) {
@@ -168,8 +179,9 @@ export function createExplodedViewer(canvas, viewerOptions = {}) {
         if (!d.mask[p]) continue;
         const t = layer[p];
         const k = p * 4;
-        if (t >= 0 && t <= 3) {
-          const rgb = filRgb[t];
+        if (t >= 0 && t <= 4) {
+          const rgb = (d.isZSplit && t === 4) ? [24, 26, 31] : (d.isZSplit && t === 3) ? [245, 244, 242] : filRgb[t];
+          if (!rgb) continue;
           px[k] = rgb[0]; px[k + 1] = rgb[1]; px[k + 2] = rgb[2]; px[k + 3] = 255;
         } else { // void / micro-recess groove: dark translucent glass
           px[k] = 18; px[k + 1] = 30; px[k + 2] = 44; px[k + 3] = 110;
@@ -203,6 +215,19 @@ export function createExplodedViewer(canvas, viewerOptions = {}) {
       }
     }
     g.putImageData(img, 0, 0);
+    // Zone A black (T4A K, stack index 4): bright 1px boundary highlight so the
+    // near-black layer stays visible against the dark viewer background.
+    if (d.isZSplit && slab.kind === 'optical' && d.kZoneLayers && slab.index < d.kZoneLayers) {
+      const layer = d.layers[slab.index];
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const p = y * w + x;
+        if (layer[p] !== 4) continue;
+        const edge = x === 0 || y === 0 || x === w - 1 || y === h - 1 ||
+          layer[p - 1] !== 4 || layer[p + 1] !== 4 || layer[p - w] !== 4 || layer[p + w] !== 4;
+        if (edge) { const k = p * 4; px[k] = 128; px[k + 1] = 138; px[k + 2] = 155; }
+      }
+      g.putImageData(img, 0, 0);
+    }
     return c;
   }
 
@@ -221,7 +246,8 @@ export function createExplodedViewer(canvas, viewerOptions = {}) {
       const d = state.data;
       const layer = d.layers[slab.index];
       for (let p = 0; p < px.length / 4; p++) {
-        if (layer[p] !== state.toolFilter && px[p * 4 + 3] > 0) px[p * 4 + 3] = Math.round(px[p * 4 + 3] * 0.14);
+        const isT4Hit = state.toolFilter === 3 && d.isZSplit && layer[p] === 4;
+        if (!isT4Hit && layer[p] !== state.toolFilter && px[p * 4 + 3] > 0) px[p * 4 + 3] = Math.round(px[p * 4 + 3] * 0.14);
       }
       g.putImageData(img, 0, 0);
     }
@@ -389,7 +415,7 @@ export function createExplodedViewer(canvas, viewerOptions = {}) {
       else if (s.kind === 'pei') alpha = 0.5;
     }
     if (state.toolFilter >= 0) {
-      if (s.kind === 'reflector' || s.kind === 'backing') alpha *= (state.toolFilter === 3 ? 1 : 0.3);
+      if (s.kind === 'reflector' || s.kind === 'backing') alpha *= (state.toolFilter === 3 || state.toolFilter === 4 ? 1 : 0.3);
     }
     return alpha;
   }
@@ -491,6 +517,7 @@ export function createExplodedViewer(canvas, viewerOptions = {}) {
       // remaining right-side callout (Reflector/Backing/PEI) at 10 layers.
       if (s.kind === 'optical' && d.opticalCount >= 9) {
         const keep = new Set([0, 4, d.opticalCount - 1]);
+        if (d.isZSplit && d.kZoneLayers) { keep.add(d.kZoneLayers - 1); keep.add(d.kZoneLayers); }
         if (!keep.has(s.index) && !isActive) continue;
       }
       items.push({ s, anchor, text, isActive, alpha: slabAlpha(s) });
@@ -531,6 +558,58 @@ export function createExplodedViewer(canvas, viewerOptions = {}) {
       ctx.textBaseline = 'middle';
       ctx.fillText(it.text, lx + 2, it.ly - 1);
     }
+    ctx.restore();
+  }
+
+  function drawPausePlane(fit, phase) {
+    const d = state.data;
+    if (!d || !d.isZSplit || !d.pauseInfo || !d.kZoneLayers) return;
+    const k = d.kZoneLayers;
+    const slabA = state.slabs.find((s) => s.kind === 'optical' && s.index === k - 1);
+    const slabB = state.slabs.find((s) => s.kind === 'optical' && s.index === k);
+    if (!slabA || !slabB) return;
+    const zMid = (slabA.zTop + slabB.zBot) / 2;
+    const hw = d.width / 2, hh = d.height / 2;
+    const P = fit.P;
+    const corners = [P(-hw, -hh, zMid), P(hw, -hh, zMid), P(hw, hh, zMid), P(-hw, hh, zMid)];
+    const pauseZ = Number(d.pauseInfo.pauseZMm ?? k * d.layerHeightMm) || k * d.layerHeightMm;
+    const label = `M600 Pause (${pauseZ.toFixed(2)}mm) · Swap T4: K \u2192 W`;
+    ctx.save();
+    ctx.beginPath();
+    corners.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+    ctx.closePath();
+    if (phase !== 'callout') { ctx.fillStyle = 'rgba(250, 204, 21, 0.16)';
+    ctx.fill();
+    ctx.setLineDash([7, 5]);
+    ctx.strokeStyle = 'rgba(250, 204, 21, 0.45)';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+    ctx.setLineDash([]);
+    }
+    if (phase !== 'callout') { ctx.restore(); return; }
+    // Right-side HUD callout (drawn AFTER slab labels so nothing paints over it), clamped fully inside the canvas (no right clipping).
+    ctx.font = '600 11px system-ui, -apple-system, "Segoe UI", sans-serif';
+    const tw = ctx.measureText(label).width;
+    let anchor = corners[0];
+    for (const p of corners) if (p.x > anchor.x) anchor = p;
+    const boxW = tw + 14, boxH = 19;
+    const lx = clamp(state.cssW - boxW - 10, 8, Math.max(8, state.cssW - boxW - 10));
+    const ly = clamp(54, 30, Math.max(30, state.cssH - boxH - 8));
+    ctx.strokeStyle = 'rgba(250, 204, 21, 0.9)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(anchor.x, anchor.y);
+    ctx.lineTo(anchor.x + 10, anchor.y);
+    ctx.lineTo(anchor.x + 10, ly + boxH / 2);
+    ctx.lineTo(lx - 4, ly + boxH / 2);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(32, 26, 8, 0.88)';
+    ctx.fillRect(lx, ly, boxW, boxH);
+    ctx.strokeStyle = 'rgba(250, 204, 21, 0.95)';
+    ctx.strokeRect(lx, ly, boxW, boxH);
+    ctx.fillStyle = '#fde68a';
+    ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+    ctx.fillText(label, lx + 7, ly + boxH / 2 + 0.5);
     ctx.restore();
   }
 
@@ -606,7 +685,9 @@ export function createExplodedViewer(canvas, viewerOptions = {}) {
         .map((s) => ({ s, depth: projectRaw(0, 0, (s.zBot + s.zTop) / 2).depth }))
         .sort((a, b) => a.depth - b.depth);
       for (const { s } of sorted) drawSlab(s, fit);
+      drawPausePlane(fit, 'plane');
       drawLabels(fit);
+      drawPausePlane(fit, 'callout');
     } else {
       drawEmpty(fit);
     }
@@ -621,7 +702,8 @@ export function createExplodedViewer(canvas, viewerOptions = {}) {
     ctx.fillStyle = th.sub;
     ctx.font = '11px system-ui, sans-serif';
     if (d) {
-      const tool = state.toolFilter >= 0 ? ` · T${state.toolFilter + 1} only` : '';
+      const toolNames = ['T1', 'T2', 'T3', 'T4B W', 'T4A K'];
+      const tool = state.toolFilter >= 0 ? ` · ${toolNames[state.toolFilter] || 'T' + (state.toolFilter + 1)} only` : '';
       const act = state.activeLayer === -1 ? '' : ` · active: ${state.activeLayer === 'reflector' || state.activeLayer === 'backing' ? state.activeLayer : 'L' + (state.activeLayer + 1)}`;
       ctx.fillText(`${d.bundleId} · ${d.opticalCount} optical layers${tool}${act} · explode ${Math.round(state.explode * 100)}%`, 16, 34);
       if (d.toolSwaps && typeof d.toolSwaps === 'object' && d.toolSwaps.totalToolChanges !== undefined) {
@@ -729,7 +811,9 @@ export function createExplodedViewer(canvas, viewerOptions = {}) {
       schedule();
     },
     setToolFilter(toolIdx) {
-      state.toolFilter = (typeof toolIdx === 'number' && toolIdx >= 0 && toolIdx <= 3) ? toolIdx : -1;
+      // 0..2 = T1/T2/T3, 3 = T4B (White zone), 4 = T4A (Black K zone, zsplit only).
+      // Clicking 'T4' in the UI passes 3 and app.js fans it out to both zones.
+      state.toolFilter = (typeof toolIdx === 'number' && toolIdx >= 0 && toolIdx <= 4) ? toolIdx : -1;
       state.filteredCache.clear();
       schedule();
     },
@@ -752,7 +836,7 @@ export function createExplodedViewer(canvas, viewerOptions = {}) {
         yaw: state.yaw, pitch: state.pitch, zoom: state.zoom, explode: state.explode,
         activeLayer: state.activeLayer, toolFilter: state.toolFilter,
         showComposite: state.showComposite,
-        data: state.data ? { width: state.data.width, height: state.data.height, opticalCount: state.data.opticalCount, bundleId: state.data.bundleId, faceDown: state.data.faceDown } : null,
+        data: state.data ? { width: state.data.width, height: state.data.height, opticalCount: state.data.opticalCount, bundleId: state.data.bundleId, faceDown: state.data.faceDown, isZSplit: !!state.data.isZSplit, kZoneLayers: state.data.kZoneLayers ?? null, pauseInfo: state.data.pauseInfo ?? null } : null,
       };
     },
     destroy() {

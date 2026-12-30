@@ -114,42 +114,50 @@ export async function exportU13mf(meshResult, meta = {}) {
   const isBacklit = String(bundleId).toLowerCase().includes('backlit');
   const title = meta.title ?? meta.name ?? 'PixelForge Full Spectrum';
   const meshes = meshResult.meshes ?? [];
+  const isZSplit = String(bundleId).toLowerCase().replace(/[^a-z0-9]/g, '').includes('zsplit') || meshResult.isZSplit === true || meshes.length === 5;
+  const pauseInfo = meta.pauseInfo ?? meshResult.pauseInfo ?? null;
   const byTool = new Map();
   for (const m of meshes) byTool.set(m.toolhead ?? m.index, m);
 
-  const displayOf = (t) => {
-    const mm = TOOL_META[t];
+  // Parts are taken from the mesh list itself (4 parts normally, 5 for
+  // zsplit where T4A-Black and T4B-White share extruder 4).
+  const parts = meshes.length ? meshes : TOOL_META.map((_, t) => ({ toolhead: t, extruder: t + 1 }));
+  const displayOf = (part, pi) => {
+    if (part.displayHex) return String(part.displayHex).replace(/^#/, '').toUpperCase().slice(0, 6);
+    const t = part.toolhead ?? part.index ?? pi;
+    const mm = TOOL_META[Math.min(t, 3)] ?? TOOL_META[pi];
     if (t === 3 && isDark) return mm.hexDark;
     if (t === 3 && isGray) return mm.hexCmyg;
-    // meta-provided filament hex overrides
     const ov = meta.filaments?.[t] ?? meta.filaments?.[mm.id];
     if (ov) return String(ov).replace(/^#/, '').toUpperCase().slice(0, 6);
     return mm.hexCmyw;
   };
-  const nameOf = (t) => {
-    const m = byTool.get(t);
-    if (m?.name) return m.name;
-    const mm = TOOL_META[t];
+  const nameOf = (part, pi) => {
+    if (part.name) return part.name;
+    const t = part.toolhead ?? part.index ?? pi;
+    const mm = TOOL_META[Math.min(t, 3)] ?? TOOL_META[pi];
     const sku = t === 3 && isDark ? mm.skuDark : t === 3 && isGray ? mm.skuCmyg : mm.sku;
     const nm = t === 3 && isDark ? mm.nameDark : t === 3 && isBacklit ? mm.nameBacklit : t === 3 && isGray ? 'Gray' : mm.name;
     return `${mm.id}_${nm}_${sku}`;
   };
+  const extruderOf = (part, pi) => part.extruder ?? ((part.toolhead ?? part.index ?? pi) + 1);
 
-  const baseXml = TOOL_META.map((mm, t) =>
-    `<base name="${esc(mm.id)}" displaycolor="${displayOf(t)}FF"/>`).join('');
+  const baseXml = parts.map((part, pi) =>
+    `<base name="${esc(nameOf(part, pi))}" displaycolor="${displayOf(part, pi)}FF"/>`).join('');
 
   let objectsXml = '';
-  for (let t = 0; t < 4; t++) {
-    const m = byTool.get(t) ?? { vertices: [], triangles: [] };
-    const verts = meshVertices(m), tris = meshTriangles(m);
+  parts.forEach((part, pi) => {
+    const verts = meshVertices(part), tris = meshTriangles(part);
     const vx = verts.map((v) => `<vertex x="${v[0].toFixed(3)}" y="${v[1].toFixed(3)}" z="${v[2].toFixed(3)}"/>`).join('');
     const tx = tris.map((tri) => `<triangle v1="${tri[0]}" v2="${tri[1]}" v3="${tri[2]}"/>`).join('');
-    objectsXml += `<object id="${t + 2}" type="model" name="${esc(nameOf(t))}" pid="1" pindex="${t}"><mesh><vertices>${vx}</vertices><triangles>${tx}</triangles></mesh></object>`;
-  }
-  const comps = [0, 1, 2, 3].map((t) => `<component objectid="${t + 2}"/>`).join('');
+    objectsXml += `<object id="${pi + 2}" type="model" name="${esc(nameOf(part, pi))}" pid="1" pindex="${pi}"><mesh><vertices>${vx}</vertices><triangles>${tx}</triangles></mesh></object>`;
+  });
+  const comps = parts.map((_, pi) => `<component objectid="${pi + 2}"/>`).join('');
+  const pauseMetaModel = pauseInfo ? `<metadata name="pauseInfo">${esc(JSON.stringify(pauseInfo))}</metadata>` : '';
   const model3d = `<?xml version="1.0" encoding="UTF-8"?>`
     + `<model unit="millimeter" xml:lang="en-US" xmlns="${NS}">`
     + `<metadata name="Application">PixelForge (Snapmaker U1 Full Spectrum)</metadata>`
+    + pauseMetaModel
     + `<metadata name="Title">${esc(title)}</metadata>`
     + `<resources><basematerials id="1">${baseXml}</basematerials>${objectsXml}`
     + `<object id="1" type="model" name="${esc(title)}"><components>${comps}</components></object>`
@@ -158,11 +166,12 @@ export async function exportU13mf(meshResult, meta = {}) {
   const partsXml = `<?xml version="1.0" encoding="UTF-8"?><model unit="millimeter" xmlns="${NS}">`
     + `<resources>${objectsXml}</resources><build/></model>`;
 
-  const partEntries = [0, 1, 2, 3].map((t) =>
-    `<part id="${t + 2}" subtype="normal_part"><metadata key="name" value="${esc(nameOf(t))}"/>`
-    + `<metadata key="extruder" value="${t + 1}"/></part>`).join('');
+  const partEntries = parts.map((part, pi) =>
+    `<part id="${pi + 2}" subtype="normal_part"><metadata key="name" value="${esc(nameOf(part, pi))}"/>`
+    + `<metadata key="extruder" value="${esc(String(extruderOf(part, pi)))}"/></part>`).join('');
+  const pauseMetaCfg = pauseInfo ? `<metadata key="pauseInfo" value="${esc(JSON.stringify(pauseInfo))}"/>` : '';
   const config = `<?xml version="1.0" encoding="UTF-8"?><config><object id="1">`
-    + `<metadata key="name" value="${esc(title)}"/>${partEntries}</object></config>`;
+    + `<metadata key="name" value="${esc(title)}"/>${pauseMetaCfg}${partEntries}</object></config>`;
 
   const contentTypes = `<?xml version="1.0" encoding="UTF-8"?>`
     + `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">`

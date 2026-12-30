@@ -8,6 +8,7 @@ import {
   solveOpticalImage, solveSolid4Image, compareBundles,
   estimateU1VsSingleNozzle, layerStatsFromStacks, predictStackLinearRGB, kubelkaMunkLayer,
   PROCESS_PRESETS, FILAMENTS, bundleFilaments, canonicalStacks, predictTransmissiveLinearRGB,
+  buildZSplitStacks, ZSPLIT_DEFAULT_KZONE_LAYERS,
 } from '../src/optical.js';
 import {
   buildToolheadMeshes, meshOccupancy, verifyManifold, verifyMeshResult,
@@ -211,7 +212,7 @@ test('synthetic multicolour sprite: Full Spectrum beats solid-4 clearly', () => 
 test('compareBundles recommends the better bundle', () => {
   const rgba = makeSprite(48, 36);
   const cmp = compareBundles(rgba, 48, 36, {});
-  assert.ok(['cmyw', 'cmyg', 'cmyk_dark'].includes(cmp.recommendedBundle));
+  assert.ok(['cmyw', 'cmyg', 'cmyk_dark', 'zsplit_cmykw'].includes(cmp.recommendedBundle));
   assert.ok(cmp.improvementRate > 0);
   assert.ok(cmp.solid4.stats.meanDeltaE2000 > cmp.bestMeanDeltaE2000);
 });
@@ -678,4 +679,192 @@ test('v2.1: compareBundles reports shallow5/cmyk_dark/backlit alongside deep mod
   }
   assert.ok(cmp.deepVsShallow.shallow5MeanDeltaE00 > 0);
   assert.ok(Number.isFinite(cmp.deepVsShallow.improvementPercent));
+});
+
+// ---------- 9. v2.2 Z-Split 5-colour CMYKW (1x M600, stock U1) ----------
+
+test('v2.2: zsplit palette obeys strict Z-constraints for k=1 and k=2, sized 2000-3500', () => {
+  assert.equal(ZSPLIT_DEFAULT_KZONE_LAYERS, 1, 'measured default kZoneLayers=1 (see benchmark)');
+  for (const k of [1, 2]) {
+    const t0 = performance.now();
+    const pal = buildOpticalPalette('zsplit_cmykw', { kZoneLayers: k, opticalLayers: 10 });
+    const ms = performance.now() - t0;
+    assert.equal(pal.bundleId, 'zsplit_cmykw');
+    assert.equal(pal.kZoneLayers, k);
+    assert.equal(pal.mode, 'reflective');
+    assert.equal(pal.transmissiveMode, false);
+    assert.equal(pal.filaments.length, 5);
+    assert.equal(pal.filaments[3].hex, '#F5F4F2'); // W 34266 Zone B
+    assert.equal(pal.filaments[4].hex, '#181A1F'); // K black Zone A
+    assert.equal(pal.filaments[4].stackIndex, 4);
+    assert.ok(pal.entries.length >= 2000 && pal.entries.length <= 3500, `k=${k} entries=${pal.entries.length}`);
+    assert.ok(ms < 500, `k=${k} build ${ms}ms`);
+    assert.deepEqual(pal.pauseInfo, {
+      enabled: true, toolhead: 'T4', fromFilament: 'Matte Black (K)', toFilament: 'Full Spectrum White (34266)',
+      pauseAfterLayer: k, pauseBeforeLayer: k + 1, pauseZMm: +(k * 0.10).toFixed(2),
+    });
+    for (const e of pal.entries) {
+      assert.equal(e.stack.length, 10);
+      assert.ok(e.stack.slice(0, k).every((t) => t !== 3), `Zone A must never contain W(3): ${e.stack}`);
+      assert.ok(e.stack.slice(k).every((t) => t !== 4), `Zone B must never contain K(4): ${e.stack}`);
+      assert.ok(e.stack.every((t) => t >= 0 && t <= 4));
+      assert.ok(e.rgb.every((v) => Number.isFinite(v) && v >= 0 && v <= 255));
+    }
+    // Mandated families present: pure K outline, bright no-K, jewel chroma-over-K.
+    const has = (prefix) => pal.entries.some((e) => prefix.every((t, i) => e.stack[i] === t));
+    assert.ok(has(Array(k).fill(4)), `k=${k} L1..Lk=K black outline present`);
+    assert.ok(has([2]), `k=${k} bright Y-front present`);
+    if (k === 2) for (const c of [0, 1, 2]) assert.ok(has([c, 4]), `jewel ${c},K present`);
+    assert.equal(buildZSplitStacks(10, k).length, pal.entries.length);
+    console.log(`    zsplit k=${k}: ${pal.entries.length} entries in ${ms.toFixed(1)}ms, pauseZ=${pal.pauseInfo.pauseZMm}mm`);
+  }
+  // Default (no kZoneLayers option) resolves to the measured winner.
+  assert.equal(buildOpticalPalette('zsplit_cmykw').kZoneLayers, ZSPLIT_DEFAULT_KZONE_LAYERS);
+});
+
+test('v2.2: zsplit beats cmyw/cmyk_dark on steel_anchor + e02_fire, deep darks, clean neutrals', () => {
+  const load = (id) => {
+    const preset = SWORD_PRESETS.find((p) => p.id === id);
+    assert.ok(preset, `${id} present`);
+    const b64 = preset.dataUrl.split(',')[1] || preset.dataUrl;
+    return decodePng(Buffer.from(b64, 'base64'));
+  };
+  const darkHi = (rgba, w, h, solved) => {
+    let dn = 0, dSum = 0, hn = 0, hSum = 0;
+    for (let i = 0; i < w * h; i++) {
+      const k = i * 4; if (rgba[k + 3] < 128) continue;
+      const tl = rgbToLab([rgba[k], rgba[k + 1], rgba[k + 2]]);
+      const pl = rgbToLab([solved.previewRgba[k], solved.previewRgba[k + 1], solved.previewRgba[k + 2]]);
+      if (tl[0] < 20) { dn++; dSum += pl[0]; }
+      if (tl[0] > 85) { hn++; hSum += pl[0]; }
+    }
+    return { darkL: dn ? dSum / dn : null, hiL: hn ? hSum / hn : null, dn, hn };
+  };
+  for (const id of ['steel_anchor', 'e02_fire']) {
+    const { rgba, w, h } = load(id);
+    const zs = solveOpticalImage(rgba, w, h, { bundleId: 'zsplit_cmykw' });
+    const cw = solveOpticalImage(rgba, w, h, { bundleId: 'cmyw' });
+    const kd = solveOpticalImage(rgba, w, h, { bundleId: 'cmyk_dark' });
+    const dhZ = darkHi(rgba, w, h, zs), dhK = darkHi(rgba, w, h, kd), dhW = darkHi(rgba, w, h, cw);
+    console.log(`    ${id}: zsplit dE00 ${zs.stats.meanDeltaE2000.toFixed(3)} (cmyw ${cw.stats.meanDeltaE2000.toFixed(3)}, cmyk_dark ${kd.stats.meanDeltaE2000.toFixed(3)}) darkL* ${dhZ.darkL?.toFixed(2)} (cmyk_dark ${dhK.darkL?.toFixed(2)}) hiL* ${dhZ.hiL?.toFixed(2)} (cmyk_dark ${dhK.hiL?.toFixed(2)})`);
+    assert.ok(zs.stats.meanDeltaE2000 < cw.stats.meanDeltaE2000, `${id}: zsplit must beat cmyw`);
+    assert.ok(zs.stats.meanDeltaE2000 < kd.stats.meanDeltaE2000, `${id}: zsplit must beat cmyk_dark`);
+    assert.ok(dhZ.darkL < dhW.darkL, `${id}: zsplit darks deeper than 4-spool cmyw`);
+    assert.ok(dhZ.hiL > dhK.hiL, `${id}: zsplit highlights brighter than black-T4 cmyk_dark (flame)`);
+    // Strict Z-constraint in solver output too.
+    const k = zs.kZoneLayers;
+    for (const s of zs.stacks) {
+      if (!s) continue;
+      assert.ok(s.slice(0, k).every((t) => t !== 3), `${id} Zone A W leak`);
+      assert.ok(s.slice(k).every((t) => t !== 4), `${id} Zone B K leak`);
+    }
+  }
+  // #121524 navy swatch must reach L* < 14 through the K zone.
+  const sw = new Uint8ClampedArray([0x12, 0x15, 0x24, 255]);
+  const z1 = solveOpticalImage(sw, 1, 1, { bundleId: 'zsplit_cmykw' });
+  const l1 = rgbToLab([z1.previewRgba[0], z1.previewRgba[1], z1.previewRgba[2]]);
+  console.log(`    zsplit #121524 -> [${[...z1.previewRgba.slice(0, 3)]}] L*=${l1[0].toFixed(2)} stack=${z1.stacks[0]}`);
+  assert.ok(l1[0] < 14, `#121524 L* ${l1[0].toFixed(2)} must be < 14`);
+  // steel_anchor low-chroma: zero magenta/lime contamination (chromaDriftPenalty active).
+  const { rgba, w, h } = load('steel_anchor');
+  const zs = solveOpticalImage(rgba, w, h, { bundleId: 'zsplit_cmykw' });
+  let n = 0, magenta = 0, lime = 0, maxA = -Infinity;
+  for (let i = 0; i < w * h; i++) {
+    const k = i * 4; if (rgba[k + 3] < 128) continue;
+    const tl = rgbToLab([rgba[k], rgba[k + 1], rgba[k + 2]]);
+    if (Math.hypot(tl[1], tl[2]) >= 10) continue;
+    const pl = rgbToLab([zs.previewRgba[k], zs.previewRgba[k + 1], zs.previewRgba[k + 2]]);
+    n++; maxA = Math.max(maxA, pl[1]);
+    if (pl[1] > 15) magenta++;
+    if (pl[1] < -15) lime++;
+  }
+  assert.ok(n > 0);
+  assert.equal(magenta, 0, `steel zsplit magenta>15 count=${magenta}`);
+  assert.equal(lime, 0, `steel zsplit lime<-15 count=${lime}`);
+  assert.ok(maxA <= 15, `steel zsplit maxA=${maxA.toFixed(2)}`);
+});
+
+test('v2.2: mesher emits 5 manifold parts on extruders [1,2,3,4,4] with strict Z ranges', () => {
+  const plans = {
+    1: [
+      [4, 0, 1, 2, 3, 3, 3, 3, 3, 3], [0, 3, 3, 3, 3, 3, 3, 3, 3, 3],
+      [1, 1, 1, 1, 0, 0, 2, 2, 3, 3], [2, 2, 0, 1, 3, 3, 2, 1, 0, 3],
+    ],
+    2: [
+      [4, 4, 0, 0, 0, 0, 0, 0, 3, 3], [1, 4, 2, 2, 2, 2, 3, 3, 3, 3],
+      [0, 2, 3, 3, 3, 3, 3, 3, 3, 3], [2, 1, 1, 2, 0, 0, 3, 3, 3, 3],
+    ],
+  };
+  for (const k of [1, 2]) {
+    const W = 4, H = 4, stack = [];
+    for (let i = 0; i < W * H; i++) stack.push(plans[k][i % 4].slice());
+    const plan = { width: W, height: H, stack, bundleId: 'zsplit_cmykw', kZoneLayers: k };
+    for (const faceUp of [false, true]) {
+      const mr = buildToolheadMeshes(plan, { pitchMm: 1.0, faceUp, kZoneLayers: k });
+      assert.equal(mr.meshes.length, 5, `k=${k} faceUp=${faceUp} parts`);
+      assert.deepEqual(mr.meshes.map((m) => m.extruder), [1, 2, 3, 4, 4]);
+      assert.deepEqual(mr.meshes.map((m) => m.name), [
+        'T1_Cyan_34267', 'T2_Magenta_34268', 'T3_Yellow_34269',
+        `T4A_Black_K_PrePause_L1-L${k}`, 'T4B_White_34266_PostPause',
+      ]);
+      assertManifoldResult(mr, `zsplit k=${k} faceUp=${faceUp}`);
+      assert.deepEqual(mr.pauseInfo, {
+        enabled: true, toolhead: 'T4', fromFilament: 'Matte Black (K)', toFilament: 'Full Spectrum White (34266)',
+        pauseAfterLayer: k, pauseBeforeLayer: k + 1, pauseZMm: +(k * 0.10).toFixed(2),
+      });
+      const zRange = (m) => [Math.min(...m.vertices.map((v) => v[2])), Math.max(...m.vertices.map((v) => v[2]))];
+      const [aMin, aMax] = zRange(mr.meshes[3]);
+      const [bMin, bMax] = zRange(mr.meshes[4]);
+      const total = mr.totalDepthMm, zoneH = k * 0.10;
+      assert.ok(Math.abs(total - 2.4) < 1e-9);
+      if (!faceUp) {
+        assert.ok(aMax <= zoneH + 1e-9, `T4A must stay z<=${zoneH}, got max ${aMax}`);
+        assert.ok(bMin >= zoneH - 1e-9, `T4B must stay z>=${zoneH}, got min ${bMin}`);
+      } else {
+        // Face-up: T4B (White zone + reflector/backing) below, T4A (Black) on top.
+        assert.ok(bMax <= total - zoneH + 1e-9, `face-up T4B must stay z<=${total - zoneH}, got ${bMax}`);
+        assert.ok(aMin >= total - zoneH - 1e-9, `face-up T4A must stay z>=${total - zoneH}, got ${aMin}`);
+      }
+    }
+  }
+});
+
+test('v2.2: zsplit 3MF is DEFLATE-intact with 5 parts, extruders [1,2,3,4,4], pauseInfo metadata', async () => {
+  const plan = solveOpticalImage(makeSprite(16, 12), 16, 12, { bundleId: 'zsplit_cmykw' }).stackPlan;
+  const mr = buildToolheadMeshes(plan, { pitchMm: 1.0, bundleId: 'zsplit_cmykw' });
+  assert.equal(mr.meshes.length, 5);
+  assertManifoldResult(mr, 'zsplit export source');
+  const bytes = await exportU13mf(mr, { bundleId: 'zsplit_cmykw', title: 'ZSplit Test' });
+  const files = readZip(bytes); // readZip asserts CRC + size per entry
+  assert.equal(files.size, 6, [...files.keys()].join(','));
+  assert.ok([...files.values()].some((f) => f.method === 8), 'at least one DEFLATE entry');
+  const model = files.get('3D/3dmodel.model').data.toString('utf8');
+  for (const hex of ['00C3FFFF', 'F54399FF', 'FAE727FF', '181A1FFF', 'F5F4F2FF']) {
+    assert.ok(model.includes(`displaycolor="${hex}"`), `basematerial ${hex}`);
+  }
+  for (const nm of ['T1_Cyan_34267', 'T2_Magenta_34268', 'T3_Yellow_34269', 'T4A_Black_K_PrePause_L1-L1', 'T4B_White_34266_PostPause']) {
+    assert.ok(model.includes(`name="${nm}"`), `object ${nm}`);
+  }
+  assert.match(model, /<object id="1"[^>]*><components><component objectid="2"\/><component objectid="3"\/><component objectid="4"\/><component objectid="5"\/><component objectid="6"\/>/);
+  assert.ok(model.includes('pauseInfo'), 'model pauseInfo metadata');
+  assert.ok(model.includes('Matte Black (K)') && model.includes('Full Spectrum White (34266)'));
+  assert.ok(model.includes('&quot;pauseAfterLayer&quot;:1') || model.includes('"pauseAfterLayer":1'));
+  const cfg = files.get('Metadata/model_settings.config').data.toString('utf8');
+  const extruders = [...cfg.matchAll(/<metadata key="extruder" value="(\d+)"\/>/g)].map((m) => m[1]);
+  assert.deepEqual(extruders, ['1', '2', '3', '4', '4'], `extruders ${extruders}`);
+  assert.ok(cfg.includes('pauseInfo'), 'config pauseInfo metadata');
+});
+
+test('v2.2: compareBundles returns zsplit_cmykw and bestReflectiveBundle', () => {
+  const rgba = makeSprite(32, 24);
+  const cmp = compareBundles(rgba, 32, 24, {});
+  assert.ok(cmp.zsplit_cmykw, 'zsplit_cmykw present');
+  assert.equal(cmp.zsplit_cmykw.bundleId, 'zsplit_cmykw');
+  assert.ok(cmp.zsplitResult, 'zsplitResult present');
+  assert.ok(cmp.results.zsplit_cmykw, 'results.zsplit_cmykw present');
+  const reflective = { cmyw: cmp.cmyw.stats.meanDeltaE2000, cmyg: cmp.cmyg.stats.meanDeltaE2000, cmyk_dark: cmp.cmyk_dark.stats.meanDeltaE2000, zsplit_cmykw: cmp.zsplit_cmykw.stats.meanDeltaE2000 };
+  const expectedBest = Object.entries(reflective).sort((a, b) => a[1] - b[1])[0][0];
+  assert.equal(cmp.bestReflectiveBundle, expectedBest);
+  assert.equal(cmp.recommendedBundle, expectedBest);
+  assert.ok(cmp.zsplit_cmykw.stats.meanDeltaE2000 < cmp.cmyk_dark.stats.meanDeltaE2000, 'zsplit beats cmyk_dark on sprite');
 });

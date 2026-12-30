@@ -384,6 +384,13 @@ export function buildToolheadMeshes(stackPlan, options = {}) {
   const faceUp = options.faceUp ?? (options.orientation === 'face-up' || options.orientation === 'up') ?? false;
   const faceDown = !faceUp;
   const bundleId = options.bundleId ?? stackPlan.bundleId ?? 'cmyw';
+  const isZSplit = String(bundleId).toLowerCase().replace(/[^a-z0-9]/g, '').includes('zsplit');
+  const kZoneLayers = isZSplit ? clamp(Math.round(options.kZoneLayers ?? stackPlan.kZoneLayers ?? 1) || 1, 1, 2) : null;
+  const pauseInfo = isZSplit ? {
+    enabled: true, toolhead: 'T4', fromFilament: 'Matte Black (K)', toFilament: 'Full Spectrum White (34266)',
+    pauseAfterLayer: kZoneLayers, pauseBeforeLayer: kZoneLayers + 1,
+    pauseZMm: +(kZoneLayers * layerH).toFixed(2),
+  } : null;
 
   // Resolve per-pixel stacks into a mutable working copy (keyring/guard may extend).
   let pixStacks = [];
@@ -417,7 +424,10 @@ export function buildToolheadMeshes(stackPlan, options = {}) {
         newStacks[y * nW + x] = pixStacks[srcY * W + srcX];
         newRecess[y * nW + x] = recess[srcY * W + srcX] ?? 0;
       } else if (foot[y][x] >= 0) {
-        newStacks[y * nW + x] = Array(N).fill(3); // added pixels: all reflector tool
+        // added pixels: all reflector tool (zsplit: Zone-A-valid Y front + W rest)
+        newStacks[y * nW + x] = isZSplit
+          ? Array.from({ length: N }, (_, i) => (i < kZoneLayers ? 2 : 3))
+          : Array(N).fill(3);
       }
     }
     W = nW; H = nH; pixStacks = newStacks; recess = newRecess;
@@ -465,27 +475,43 @@ export function buildToolheadMeshes(stackPlan, options = {}) {
   const isCmyg = String(bundleId).toLowerCase().includes('cmyg') || String(bundleId).toLowerCase().includes('gray');
   const isDark = String(bundleId).toLowerCase().replace(/[^a-z0-9]/g, '').includes('cmykdark');
   const isBacklit = String(bundleId).toLowerCase().includes('backlit');
-  const names = ['Cyan', 'Magenta', 'Yellow', isDark ? 'Black' : isBacklit ? 'White_Diffuser' : isCmyg ? 'Gray' : 'White'];
-  const skus = ['34267', '34268', '34269', isDark ? 'MATTE-BLACK' : isCmyg ? '34265' : '34266'];
-  for (let tool = 0; tool < 4; tool++) {
+  // Part specs: toolValue is the stack index (0=C,1=M,2=Y,3=W,4=K); reflector/
+  // backing slabs report tool 3, so in zsplit they land in T4B automatically.
+  // Face-up reverses slab order, so T4B(White) sits low and T4A(Black) high,
+  // matching the physical print order (White zone first, M600, then Black).
+  const partSpecs = isZSplit ? [
+    { toolValue: 0, extruder: 1, name: 'T1_Cyan_34267', sku: '34267', colorName: 'Cyan', displayHex: '00C3FF' },
+    { toolValue: 1, extruder: 2, name: 'T2_Magenta_34268', sku: '34268', colorName: 'Magenta', displayHex: 'F54399' },
+    { toolValue: 2, extruder: 3, name: 'T3_Yellow_34269', sku: '34269', colorName: 'Yellow', displayHex: 'FAE727' },
+    { toolValue: 4, extruder: 4, name: `T4A_Black_K_PrePause_L1-L${kZoneLayers}`, sku: 'MATTE-BLACK', colorName: 'Black', displayHex: '181A1F' },
+    { toolValue: 3, extruder: 4, name: 'T4B_White_34266_PostPause', sku: '34266', colorName: 'White', displayHex: 'F5F4F2' },
+  ] : [0, 1, 2, 3].map((tool) => ({
+    toolValue: tool, extruder: tool + 1,
+    name: `T${tool + 1}_${['Cyan', 'Magenta', 'Yellow', isDark ? 'Black' : isBacklit ? 'White_Diffuser' : isCmyg ? 'Gray' : 'White'][tool]}_${['34267', '34268', '34269', isDark ? 'MATTE-BLACK' : isCmyg ? '34265' : '34266'][tool]}`,
+    sku: ['34267', '34268', '34269', isDark ? 'MATTE-BLACK' : isCmyg ? '34265' : '34266'][tool],
+    colorName: ['Cyan', 'Magenta', 'Yellow', isDark ? 'Black' : isBacklit ? 'White_Diffuser' : isCmyg ? 'Gray' : 'White'][tool],
+    displayHex: null,
+  }));
+  partSpecs.forEach((spec, partIndex) => {
     const occ = slabs.map((slab) => {
       const plane = [];
       for (let y = 0; y < H; y++) {
         const row = new Array(W).fill(false);
-        for (let x = 0; x < W; x++) row[x] = toolOf(slab, y * W + x) === tool;
+        for (let x = 0; x < W; x++) row[x] = toolOf(slab, y * W + x) === spec.toolValue;
         plane.push(row);
       }
       return plane;
     });
     const m = meshOccupancy(occ, pitch, zLevels);
     meshes.push({
-      toolhead: tool, index: tool,
-      name: `T${tool + 1}_${names[tool]}_${skus[tool]}`,
-      sku: skus[tool], colorName: names[tool],
+      toolhead: spec.extruder - 1, extruder: spec.extruder, index: partIndex, partIndex,
+      toolValue: spec.toolValue,
+      name: spec.name,
+      sku: spec.sku, colorName: spec.colorName, displayHex: spec.displayHex,
       vertices: m.vertices, triangles: m.triangles,
       vertexCount: m.vertexCount, triangleCount: m.triangleCount,
     });
-  }
+  });
 
   const warnings = [];
   const widthMm = W * pitch, heightMm = H * pitch;
@@ -500,9 +526,10 @@ export function buildToolheadMeshes(stackPlan, options = {}) {
     totalDepthMm: totalDepth, opticalLayers: N, layerHeightMm: layerH,
     reflectorHeightMm: reflectorH, backingHeightMm: backingH,
     faceDown, faceUp, bundleId,
+    isZSplit, kZoneLayers, pauseInfo,
     meshes, warnings,
     widthMm, heightMm,
-    stackPlan: { width: W, height: H, stack: pixStacks, recessLayers: recess, bundleId },
+    stackPlan: { width: W, height: H, stack: pixStacks, recessLayers: recess, bundleId, kZoneLayers, pauseInfo },
   };
 }
 

@@ -12,6 +12,17 @@ export const FILAMENT_GRAY = { id: 'T4', name: 'Gray', hex: '#9199A4', sku: '342
 // v2.1: opaque matte black (Snapmaker PLA Matte / SnapSpeed Black class, TD 0.6mm).
 export const FILAMENT_BLACK = { id: 'T4', name: 'Black', hex: '#181A1F', sku: 'MATTE-BLACK', tdMm: 0.6, toolhead: 3, key: 'black', bundleKey: 'cmyk_dark' };
 export const FILAMENT_WHITE_DIFFUSER = { id: 'T4', name: 'White_Diffuser', hex: '#F5F4F2', sku: '34266', tdMm: 6.5, toolhead: 3, key: 'white', bundleKey: 'backlit_cmyw' };
+// v2.2 Z-Split: T4 spool is Matte Black K (stack index 4) for Zone A layers
+// L1..kZoneLayers, then ONE M600 pause swaps it to Official White (index 3)
+// for Zone B + reflector + backing. K(4) and W(3) are never interchangeable.
+export const FILAMENT_BLACK_K = { id: 'T4', name: 'Black', hex: '#181A1F', sku: 'MATTE-BLACK', tdMm: 0.6, toolhead: 3, key: 'black', bundleKey: 'zsplit_cmykw', stackIndex: 4 };
+export const FILAMENT_WHITE_34266 = { id: 'T4', name: 'White', hex: '#F5F4F2', sku: '34266', tdMm: 6.5, toolhead: 3, key: 'white', bundleKey: 'zsplit_cmykw', stackIndex: 3 };
+export const ZSPLIT_DEFAULT_KZONE_LAYERS = 1;
+export function resolveKZoneLayers(options = {}) {
+  const v = options.kZoneLayers ?? options.zSplitLayers ?? options.zoneLayers ?? options.kzoneLayers ?? ZSPLIT_DEFAULT_KZONE_LAYERS;
+  const n = Math.round(Number(v));
+  return Number.isFinite(n) && n >= 1 ? Math.min(2, n) : ZSPLIT_DEFAULT_KZONE_LAYERS;
+}
 
 export const PROCESS_PRESETS = {
   u1_04_color_mixing: {
@@ -141,6 +152,7 @@ export const deltaE00 = deltaE2000;
 
 export function normalizeBundleId(bundleId) {
   const s = String(bundleId ?? 'cmyw').toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (s.includes('zsplit')) return 'zsplit_cmykw';
   if (s.includes('backlit')) return 'backlit_cmyw';
   if (s.includes('cmykdark') || s.includes('cmykblack') || s === 'cmyk' || s.includes('matteblack')) return 'cmyk_dark';
   if (s.includes('cmyg') || s.includes('gray') || s.includes('grey')) return 'cmyg';
@@ -159,6 +171,15 @@ export function bundleMode(bundleId) {
 
 export function bundleFilaments(bundleId, overrides) {
   const b = normalizeBundleId(bundleId);
+  if (b === 'zsplit_cmykw') {
+    // 5-slot stack alphabet: 0=C 1=M 2=Y 3=W(34266, Zone B) 4=K(black, Zone A)
+    const list = [
+      { ...FILAMENTS[0] }, { ...FILAMENTS[1] }, { ...FILAMENTS[2] },
+      { ...FILAMENT_WHITE_34266 }, { ...FILAMENT_BLACK_K },
+    ];
+    if (overrides) applyFilamentOverrides(list, overrides);
+    return list;
+  }
   const list = FILAMENTS.map((f) => ({ ...f }));
   if (b === 'cmyg') list[3] = { ...FILAMENT_GRAY };
   if (b === 'cmyk_dark') list[3] = { ...FILAMENT_BLACK };
@@ -342,6 +363,85 @@ export function canonicalStacks(N) {
   return out;
 }
 
+// ---------- v2.2 Z-Split stack generation ----------
+// Zone A (first k layers): alphabet {0,1,2,4} (C/M/Y/K, never W=3).
+// Zone B (remaining layers): alphabet {0,1,2,3} (C/M/Y/W, never K=4).
+const _zoneBRawCache = new Map();
+function zoneBRawStacks(Lb) {
+  const hit = _zoneBRawCache.get(Lb);
+  if (hit) return hit;
+  const v = zoneBRawStacksUncached(Lb);
+  _zoneBRawCache.set(Lb, v);
+  return v;
+}
+function zoneBRawStacksUncached(Lb) {
+  if (Lb <= 0) return [[]];
+  if (Lb <= 6) {
+    const out = [];
+    for (let code = 0; code < 4 ** Lb; code++) {
+      const s = new Array(Lb); let rem = code;
+      for (let i = Lb - 1; i >= 0; i--) { s[i] = rem % 4; rem = Math.floor(rem / 4); }
+      out.push(s);
+    }
+    return out;
+  }
+  return canonicalStacks(Lb);
+}
+function strideSample(list, count, offset = 0) {
+  if (count >= list.length) return list.slice();
+  if (count <= 0) return [];
+  const out = [];
+  const step = list.length / count;
+  for (let i = 0; i < count; i++) out.push(list[Math.floor(offset + i * step) % list.length]);
+  return out;
+}
+/**
+ * Z-Split palette stacks (~2000-3500): Zone A exhaustive (4^k) crossed with
+ * evenly-strided Zone B canonical stacks, budget weighted by Zone A class:
+ * no-K (bright) gets the richest Zone B, one-K mid, all-K (pure outline)
+ * leans on a compact dark set. Different offsets per Zone A widen coverage.
+ * Mandated families (bright no-K, L1=K black, jewel M/C/Y+K) are always in.
+ */
+export function buildZSplitStacks(N, kZoneLayers = ZSPLIT_DEFAULT_KZONE_LAYERS) {
+  const k = clamp(Math.round(kZoneLayers) || 1, 1, Math.max(1, N - 1));
+  const Lb = N - k;
+  const zoneA = [];
+  const totalA = 4 ** k;
+  for (let code = 0; code < totalA; code++) {
+    const s = new Array(k); let rem = code;
+    for (let i = k - 1; i >= 0; i--) { s[i] = [0, 1, 2, 4][rem % 4]; rem = Math.floor(rem / 4); }
+    zoneA.push(s);
+  }
+  const rawB = zoneBRawStacks(Lb);
+  const seen = new Set(); const out = [];
+  const add = (s) => { const key = s.join(','); if (!seen.has(key)) { seen.add(key); out.push(s); } };
+  // Per-ZoneA Zone B budgets (sum targets ~2600-3200 total unique)
+  const budgetFor = (a) => {
+    const nK = a.filter((t) => t === 4).length;
+    if (k === 1) return nK === 0 ? 720 : 400;
+    // k === 2
+    if (nK === 0) return 185;
+    if (nK === 1) return 150;
+    return 64;
+  };
+  zoneA.forEach((a, ai) => {
+    const bCount = Math.min(rawB.length, budgetFor(a));
+    const offset = Math.floor(ai * (rawB.length / Math.max(1, bCount)) * 0.37) % rawB.length;
+    for (const b of strideSample(rawB, bCount, offset)) add([...a, ...b]);
+  });
+  // Mandated representatives (independent of striding luck)
+  const B = (front, fill = 3) => { const s = new Array(Lb).fill(fill); front.forEach((t, i) => { if (i < Lb) s[i] = t; }); return s; };
+  const mandatedB = [
+    B([]), B([0]), B([1]), B([2]), B([0, 1, 2]), B([1, 0, 2]), B([2, 1, 0]),
+    B([0, 0, 0]), B([1, 1, 1]), B([2, 2, 2]), B([3]), B([0, 1, 2, 0, 1, 2]),
+    B([1, 2, 0, 1, 2, 0]), B([2, 0, 1, 2, 0, 1]), B([0, 3]), B([1, 3]), B([2, 3]),
+    Array(Lb).fill(0), Array(Lb).fill(1), Array(Lb).fill(2),
+  ];
+  for (const a of zoneA) for (const b of mandatedB) add([...a, ...b]);
+  return out;
+}
+export const buildZSplitPalette = buildZSplitStacks;
+
 function resolveProcess(options = {}) {
   const preset = PROCESS_PRESETS[options.processId] ?? PROCESS_PRESETS.u1_04_color_mixing;
   return {
@@ -390,7 +490,9 @@ export function buildOpticalPalette(bundleId = 'cmyw', options = {}) {
   const proc = resolveProcess(options);
   const N = clamp(Math.round(proc.opticalLayers) || 10, 1, 12);
   const filaments = bundleFilaments(bundle, options.customLut?.filaments ?? options.filamentOverrides);
-  const cacheKey = [bundle, N, proc.layerHeight,
+  const isZSplit = bundle === 'zsplit_cmykw';
+  const kZoneLayers = isZSplit ? clamp(resolveKZoneLayers(options), 1, Math.max(1, N - 1)) : null;
+  const cacheKey = [bundle, N, proc.layerHeight, isZSplit ? `k${kZoneLayers}` : '',
     filaments.map((f) => f.hex).join(','),
     options.customLut ? JSON.stringify(options.customLut.patchOverrides ?? options.customLut.patches ?? null) : '',
   ].join('|');
@@ -429,7 +531,9 @@ export function buildOpticalPalette(bundleId = 'cmyw', options = {}) {
         return Rprev;
       };
   let stackList;
-  if (N <= 6) {
+  if (isZSplit) {
+    stackList = buildZSplitStacks(N, kZoneLayers);
+  } else if (N <= 6) {
     stackList = [];
     for (let code = 0; code < 4 ** N; code++) {
       const stack = new Array(N);
@@ -462,7 +566,14 @@ export function buildOpticalPalette(bundleId = 'cmyw', options = {}) {
     reflectorHeightMm: proc.reflectorHeight, processId: proc.id, nozzleMm: proc.nozzleMm,
     filaments, entries, byStack, layerParams, backingLin, transmissiveMode,
     mode: transmissiveMode ? 'transmissive' : 'reflective',
-    solver: N <= 6 ? 'exhaustive' : 'canonical',
+    kZoneLayers,
+    zoneLayers: kZoneLayers,
+    pauseInfo: isZSplit ? {
+      enabled: true, toolhead: 'T4', fromFilament: 'Matte Black (K)', toFilament: 'Full Spectrum White (34266)',
+      pauseAfterLayer: kZoneLayers, pauseBeforeLayer: kZoneLayers + 1,
+      pauseZMm: +(kZoneLayers * proc.layerHeight).toFixed(2),
+    } : null,
+    solver: isZSplit ? 'zsplit' : (N <= 6 ? 'exhaustive' : 'canonical'),
     stackToCode(stack) {
       const e = byStack.get(stack.join(','));
       return e ? e.code : stack.reduce((a, t) => a * 4 + (t < 0 ? 0 : t), 0);
@@ -631,7 +742,10 @@ export function solveOpticalImage(rgba, w, h, options = {}) {
   const palette = options.palette?.entries ? options.palette : buildOpticalPalette(bundle, options);
   const N = palette.opticalLayers;
   const alphaThreshold = options.alphaThreshold ?? 128;
-  const recessWanted = clamp(Math.round(options.microRecessLayers ?? options.microRecess ?? options.recessLayers ?? 0), 0, Math.min(2, N));
+  const isZSplit = bundle === 'zsplit_cmykw';
+  // Micro-recess would shift stacks across the Zone A/B boundary and break
+  // the strict Z-constraint, so zsplit always solves with recess=0.
+  const recessWanted = isZSplit ? 0 : clamp(Math.round(options.microRecessLayers ?? options.microRecess ?? options.recessLayers ?? 0), 0, Math.min(2, N));
   const darkL = options.darkLStar ?? 22;
   const borderDarkL = options.borderDarkLStar ?? 45;
   const stripWhite = options.removeWhiteBackground ?? options.stripWhiteBackground ?? options.removeWhite ?? false;
@@ -643,7 +757,7 @@ export function solveOpticalImage(rgba, w, h, options = {}) {
   const errors = [];
   const perColorCache = new Map();
   const usedCodes = new Set();
-  const layerToolCounts = Array.from({ length: N }, () => [0, 0, 0, 0]);
+  const layerToolCounts = Array.from({ length: N }, () => new Array(palette.filaments?.length ?? 4).fill(0));
 
   const isTransparentAt = (x, y) => {
     if (x < 0 || y < 0 || x >= w || y >= h) return true;
@@ -731,7 +845,7 @@ export function solveOpticalImage(rgba, w, h, options = {}) {
   for (const s of stacks) if (s) uniqueOutputColors.add(s.map((t) => (t < 0 ? '-' : t)).join(','));
 
   const layerStats = layerToolCounts.map((counts, layer) => ({
-    layer, counts: { T1: counts[0], T2: counts[1], T3: counts[2], T4: counts[3] },
+    layer, counts: { T1: counts[0], T2: counts[1], T3: counts[2], T4: counts[3], ...(counts.length > 4 ? { T4K: counts[4], K: counts[4] } : {}) },
     byToolhead: counts.slice(),
     toolChanges: Math.max(0, counts.filter((c) => c > 0).length - 1),
   }));
@@ -739,8 +853,9 @@ export function solveOpticalImage(rgba, w, h, options = {}) {
   return {
     width: w, height: h, bundleId: bundle, processId: proc.id,
     opticalLayers: N, layerHeightMm: proc.layerHeight, nozzleMm: proc.nozzleMm,
+    kZoneLayers: palette.kZoneLayers ?? null, pauseInfo: palette.pauseInfo ?? null,
     stacks, recessLayers,
-    stackPlan: { width: w, height: h, stack: stacks, recessLayers: Array.from(recessLayers), bundleId: bundle, processId: proc.id, opticalLayers: N },
+    stackPlan: { width: w, height: h, stack: stacks, recessLayers: Array.from(recessLayers), bundleId: bundle, processId: proc.id, opticalLayers: N, kZoneLayers: palette.kZoneLayers ?? null, pauseInfo: palette.pauseInfo ?? null },
     previewRgba, palette,
     stats: {
       ...stats, meanDeltaE00: stats.meanDeltaE2000, p95DeltaE00: stats.p95DeltaE2000,
@@ -902,18 +1017,20 @@ export function solveSolid4Image(rgba, w, h, options = {}) {
   };
 }
 
-/** Benchmark solid4 vs cmyw vs cmyg vs cmyk_dark vs backlit_cmyw (+ shallow5 baseline). */
+/** Benchmark solid4 vs cmyw vs cmyg vs cmyk_dark vs backlit_cmyw vs zsplit_cmykw (+ shallow5 baseline). */
 export function compareBundles(rgba, w, h, options = {}) {
-  const solid = solveSolid4Image(rgba, w, h, options);
+  const solid = solveSolid4Image(rgba, w, h, { ...options, bundleId: 'cmyw' });
   const cmyw = solveOpticalImage(rgba, w, h, { ...options, bundleId: 'cmyw' });
   const cmyg = solveOpticalImage(rgba, w, h, { ...options, bundleId: 'cmyg' });
   const cmykDark = solveOpticalImage(rgba, w, h, { ...options, bundleId: 'cmyk_dark' });
   const backlit = solveOpticalImage(rgba, w, h, { ...options, bundleId: 'backlit_cmyw' });
   const shallow5 = solveOpticalImage(rgba, w, h, { ...options, bundleId: 'cmyw', opticalLayers: 5 });
+  const zsplit = solveOpticalImage(rgba, w, h, { ...options, bundleId: 'zsplit_cmykw' });
   // Recommended = best reflective bundle (backlit is a different illumination
-  // condition, reported separately).
-  const reflective = [cmyw, cmyg, cmykDark];
+  // condition, reported separately). zsplit is stock U1 (1x M600, no LED).
+  const reflective = [cmyw, cmyg, cmykDark, zsplit];
   const bestBundle = reflective.reduce((a, b) => (b.stats.meanDeltaE2000 < a.stats.meanDeltaE2000 ? b : a));
+  const bestReflectiveBundle = bestBundle.bundleId;
   const recommendedBundle = bestBundle.bundleId;
   const solidMean = solid.stats.meanDeltaE2000;
   const shallowImprovement = shallow5.stats.meanDeltaE2000 > 0
@@ -925,8 +1042,10 @@ export function compareBundles(rgba, w, h, options = {}) {
     cmyk_dark: { stats: cmykDark.stats, bundleId: 'cmyk_dark' },
     backlit_cmyw: { stats: backlit.stats, bundleId: 'backlit_cmyw', transmissiveMode: true },
     shallow5_cmyw: { stats: shallow5.stats, bundleId: 'cmyw', opticalLayers: 5 },
-    results: solid4Result(solid, cmyw, cmyg, cmykDark, backlit, shallow5),
+    zsplit_cmykw: { stats: zsplit.stats, bundleId: 'zsplit_cmykw', kZoneLayers: zsplit.kZoneLayers, pauseInfo: zsplit.pauseInfo },
+    results: solid4Result(solid, cmyw, cmyg, cmykDark, backlit, shallow5, zsplit),
     recommendedBundle,
+    bestReflectiveBundle,
     recommended: bestBundle,
     solidMeanDeltaE2000: solidMean,
     bestMeanDeltaE2000: bestBundle.stats.meanDeltaE2000,
@@ -940,14 +1059,15 @@ export function compareBundles(rgba, w, h, options = {}) {
     improvementRate: solidMean > 0 ? (solidMean - bestBundle.stats.meanDeltaE2000) / solidMean : 0,
     improvementPercent: solidMean > 0 ? ((solidMean - bestBundle.stats.meanDeltaE2000) / solidMean) * 100 : 0,
     solid, cmywResult: cmyw, cmygResult: cmyg,
-    cmykDarkResult: cmykDark, backlitResult: backlit, shallow5Result: shallow5,
+    cmykDarkResult: cmykDark, backlitResult: backlit, shallow5Result: shallow5, zsplitResult: zsplit,
   };
 }
-function solid4Result(solid, cmyw, cmyg, cmykDark, backlit, shallow5) {
+function solid4Result(solid, cmyw, cmyg, cmykDark, backlit, shallow5, zsplit) {
   const r = { solid4: solid.stats, cmyw: cmyw.stats, cmyg: cmyg.stats };
   if (cmykDark) r.cmyk_dark = cmykDark.stats;
   if (backlit) r.backlit_cmyw = backlit.stats;
   if (shallow5) r.shallow5_cmyw = shallow5.stats;
+  if (zsplit) r.zsplit_cmykw = zsplit.stats;
   return r;
 }
 
