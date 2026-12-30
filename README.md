@@ -1,1 +1,130 @@
 # PixelForge
+
+**Flat pixel art in, a print-ready Snapmaker U1 Full Spectrum 3MF out — compiled entirely in your browser.**
+
+Live demo: <https://gilsek.github.io/PixelForge/>
+
+PixelForge is a client-side Sprite-to-3MF compiler for the Snapmaker U1. Drop in a pixel-art
+sprite (or a high-resolution illustration, which it dot-pixelizes first), and it solves the
+artwork into a physical 5- (or 6-) layer Kubelka-Munk optical stack printed with the U1's four
+SnapSwap toolheads, then meshes and exports a manifold-verified Snapmaker Orca 3MF. No artwork
+ever leaves the browser; there is no build step and no runtime dependency — plain HTML, CSS and
+ES modules.
+
+License: MIT.
+
+## Why flat pixel art needs PixelForge on the Snapmaker U1
+
+Multi-material printers have a flat-surface blind spot. The natural way to print colors on a
+*vertical* wall is to switch filaments inside the XY plane, but on a flat, face-up sprite the
+optimizer's instinct is to print colors as solid through-thickness regions — each color becomes a
+tower of its own filament. That wastes material, floods the part with tool changes, and (worse)
+locks you into exactly four colors.
+
+The Snapmaker U1's Inkjet-like Full Spectrum workflow changes the physics: instead of printing a
+color *beside* itself, you print four optically translucent filaments (Cyan / Magenta / Yellow /
+White-or-Gray) in thin stacked layers over a white reflector. Light passes down through the stack,
+bounces off the reflector, and passes back up — so the perceived color is the Kubelka-Munk
+absorption/scattering mix of the whole stack. With 5 layers × 4 toolheads you get up to
+4<sup>5</sup> = 1024 distinct physical colors from four filaments, all within a ~0.9 mm optical cap.
+
+PixelForge makes that workflow usable for flat pixel art:
+
+- **Pixel-exact dot pipeline (optional).** Native sprites are preserved 1:1. High-resolution
+  artwork is auto-detected and run through a SwordForge-style dot pipeline (corner-BFS background
+  removal, nearest-color quantization to the 128-color SwordForge Master palette or an adaptive
+  Lab palette, optional 1px sel-out, optional fit to the 128×192 sword canvas) before solving.
+- **Optical solving, not color lookup.** Every pixel is matched against the full 4<sup>N</sup>
+  palette predicted by Kubelka-Munk layer compositing, using CIEDE2000 (ΔE<sub>00</sub>) as the
+  error metric. Dark outlines are kept solid (no dithering), and an optional micro-recess
+  shadow groove can be solved into the stack for extra line definition.
+- **Official filament data.** Predictions use the real Snapmaker Orca
+  `filaments_colours.json` values for the Full Spectrum SKUs:
+
+  | Toolhead | Filament | SKU | Theoretical TD (mm) |
+  |---|---|---|---|
+  | T1 | Cyan | 34267 | 5.5 |
+  | T2 | Magenta | 34268 | 5.5 |
+  | T3 | Yellow | 34269 | 9.5 |
+  | T4 | White (CMYW bundle) | 34266 | 6.5 |
+  | T4 | Gray (CMYG bundle) | 34265 | 8.8 |
+
+  You can pick the **CMYW**, **CMYG**, or **4-Color Solid** baseline bundle; the studio computes
+  all three live (Mean / P95 ΔE<sub>00</sub>, output color count) and badges the recommended one.
+- **Real engineering guards.** Solved stacks are meshed into per-toolhead volumes with a
+  printability guard (≥2px features + bridging), optional keyring loop, face-down PEI orientation
+  by default, and strict manifold verification before export. The export bar reports triangle
+  count, compressed size and manifold status.
+- **Honest tool-change accounting.** The U1 card shows actual optical tool changes at the U1's
+  5 s SnapSwap time, next to clearly-labeled *estimates* for a single-nozzle AMS (~90 s/swap,
+  0.8–1.2 g purge per change) — so the time/waste saving is quantified, not asserted.
+
+## 3-Stage Architecture
+
+| Stage | Module | Role |
+|---|---|---|
+| 1 · Dot pipeline | `src/pixelize.js` | Native-art detection, background removal, resize, palette quantization (Master 128 / adaptive Lab), 1px sel-out, 128×192 canvas fit |
+| 2 · Optical core | `src/optical.js` | Kubelka-Munk palette prediction from official TD values, per-pixel stack solving (CMYW / CMYG / solid-4), ΔE<sub>00</sub> statistics, U1-vs-AMS estimation |
+| 2 · Mesher | `src/mesher.js` | Stack plan → per-toolhead voxel slabs, silhouette thickening, keyring loop, manifold verification |
+| 2 · Exporter | `src/export3mf.js` | DEFLATE-compressed 3MF with per-toolhead objects and official base colors; monochrome binary STL |
+| 3 · Calibration | `src/calibration.js` | 64-patch Day-1 calibration tile (3MF + JSON manifest) and measured-LUT import |
+| Viewer | `src/viewer3d.js` | Interactive exploded optical-stack 3D viewer (orbit, explode, layer/toolhead filters) |
+| Data | `src/presets.js`, `src/raw_sample.js` | 7 embedded SwordForge 128×192 sprites + a raw high-res sample image |
+
+Everything is a pure ES module with zero external dependencies: the same cores run identically in
+the browser and under Node ≥ 18 for tests and headless benchmarking.
+
+## Run it locally
+
+```bash
+# tests (Node >= 18, no install needed)
+node --test test/*.test.mjs
+
+# serve the studio
+npx serve .        # or any static server, e.g. python -m http.server
+# then open http://localhost:3000/
+```
+
+## Verify with Snapmaker Orca 2.4.3 (reproducible)
+
+The benchmark script exports every preset and the calibration tile from the same mesher the
+website uses, then slices them headlessly with the official U1 profiles:
+
+```bash
+node scripts/benchmark_u1_orca.mjs
+# -> benchmarks/u1_orca_benchmark.json  (per-preset layers, tool changes,
+#    estimated print time, filament use; ΔE saved vs the 4-color baseline)
+```
+
+Equivalent manual check: export a `.3mf` from the studio, open it in Snapmaker Orca 2.4.3 with
+printer **Snapmaker U1 (0.4 nozzle)**, process **0.10mm Color Mixing @Snapmaker U1** and filament
+**Snapmaker PLA Full Spectrum @U1**, keep the wall generator on **classic** (not Arachne), and
+print face-down on the Smooth PEI plate.
+
+## Honest unvalidated scope & Day-1 calibration plan
+
+PixelForge is **not yet validated on physical U1 hardware**. What is verified today:
+
+- Unit tests for the pixelize, optical, mesher, exporter and calibration cores.
+- Headless Snapmaker Orca 2.4.3 slicing of all bundled presets (the benchmark table on the site
+  is generated from that JSON; with no Orca install it degrades to an honest "run the script"
+  notice instead of fake numbers).
+
+What is deliberately **not** claimed:
+
+- Kubelka-Munk predictions use **theoretical transmittance-depth (TD) values** from Snapmaker
+  Orca's `filaments_colours.json`. Real printed color depends on the actual filament batch,
+  nozzle, temperature and layer adhesion, so predicted hex values are engineering estimates.
+- AMS swap time/purge figures are estimates (labeled `est.` everywhere), not measurements.
+
+**Day-1 hardware plan:** print the built-in **64-patch calibration tile** on a real U1 — 64
+systematic stacks spanning monochrome ramps, two- and three-color mixes, reflector tints and
+dark neutrals, with an orientation notch — measure each patch (phone photo / colorimeter),
+export a measured LUT JSON, and import it back into the studio (`Import Measured LUT`). The
+solver then optimizes against your printer's measured response instead of theoretical TD, and
+`Reset Theoretical TD` returns to the published values. The manifest format is
+`pixelforge-calibration-lut/v1`.
+
+## License
+
+MIT — see `LICENSE`. Built for the Snapmaker U1 Innovation Fund; contributions welcome.

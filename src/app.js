@@ -1,0 +1,827 @@
+// PixelForge studio app — pure ES module, no build step, no CDN.
+// Wiring only: algorithm cores live in pixelize.js / optical.js / mesher.js /
+// export3mf.js / calibration.js / viewer3d.js (unchanged).
+import { SWORD_PRESETS } from './presets.js';
+import { RAW_ARTWORK_SAMPLE } from './raw_sample.js';
+import { detectNeedsPixelize, pixelizeArtwork } from './pixelize.js';
+import {
+  FILAMENTS, FILAMENT_GRAY, PROCESS_PRESETS, bundleFilaments,
+  solveOpticalImage, solveSolid4Image, compareBundles,
+  estimateU1VsSingleNozzle, deltaE2000, rgbToLab,
+} from './optical.js';
+import { buildToolheadMeshes, verifyMeshResult } from './mesher.js';
+import { exportU13mf, exportBinarySTL } from './export3mf.js';
+import { generateCalibrationTile, parseCalibrationLut } from './calibration.js';
+import { createExplodedViewer } from './viewer3d.js';
+
+const $ = (id) => document.getElementById(id);
+const TOOL_LETTER = ['C', 'M', 'Y', 'W'];
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const fmt = (v, n = 2) => (typeof v === 'number' && Number.isFinite(v) ? v.toFixed(n) : '—');
+const hexOf = (rgba, i) => '#' + [0, 1, 2].map((c) => rgba[i * 4 + c].toString(16).padStart(2, '0')).join('').toUpperCase();
+
+const state = {
+  raw: null,          // {rgba,w,h,name,isRawArtwork}
+  processed: null,    // {rgba,w,h,detect}
+  solved: null,       // optical result (or synthetic for solid4)
+  solidResult: null,
+  compare: null,
+  mesh: null,
+  meshVerify: null,
+  bundle: 'cmyw',
+  lut: null,
+  calibManifest: null,
+  viewer: null,
+  timer: 0,
+  pendingRawSync: false,
+};
+
+function download(bytes, name, mime = 'application/octet-stream') {
+  const blob = bytes instanceof Blob ? bytes : new Blob([bytes], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+const slug = (s) => String(s || 'pixelforge').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+
+// ---------------------------------------------------------------- image input
+function decodeImage(dataUrl) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const c = document.createElement('canvas');
+      c.width = img.naturalWidth; c.height = img.naturalHeight;
+      const g = c.getContext('2d', { willReadFrequently: true });
+      g.drawImage(img, 0, 0);
+      const d = g.getImageData(0, 0, c.width, c.height);
+      resolve({ rgba: new Uint8ClampedArray(d.data), w: c.width, h: c.height });
+    };
+    img.onerror = () => reject(new Error('Could not decode image'));
+    img.src = dataUrl;
+  });
+}
+
+function setStage1Collapsed(collapsed) {
+  const body = $('stage1Body'), btn = $('btnStage1Toggle');
+  if (!body) return;
+  body.hidden = !!collapsed;
+  if (btn) { btn.textContent = collapsed ? 'Expand' : 'Collapse'; btn.setAttribute('aria-expanded', collapsed ? 'false' : 'true'); }
+}
+function activateView(view) {
+  document.querySelectorAll('.view-tab').forEach((tab) => tab.classList.toggle('active', tab.dataset.view === view));
+  $('viewStudio').hidden = view !== 'studio';
+  $('viewPipeline').hidden = view !== 'pipeline';
+  $('viewZmap').hidden = view !== 'zmap';
+  if (view === 'studio' && state.viewer) state.viewer.resize();
+}
+function applyBundle(bundleId) {
+  state.bundle = bundleId;
+  document.querySelectorAll('.bundle-btn').forEach((b) => b.classList.toggle('active', b.dataset.bundle === bundleId));
+  updateBundleHint();
+}
+
+async function loadDataUrl(dataUrl, name, isRawArtwork) {
+  const { rgba, w, h } = await decodeImage(dataUrl);
+  const needsRawPipeline = !!isRawArtwork || !(w === 128 && h === 192);
+  state.raw = { rgba, w, h, name, isRawArtwork: !!isRawArtwork };
+  if (needsRawPipeline) {
+    $('optPixelize').checked = true;
+    setStage1Collapsed(false);
+    state.pendingRawSync = true;
+    activateView('pipeline');
+  } else {
+    $('optPixelize').checked = false;
+    setStage1Collapsed(true);
+    state.pendingRawSync = false;
+  }
+  document.querySelectorAll('.preset-card').forEach((el) => {
+    el.classList.toggle('active', el.dataset.name === name);
+  });
+  $('sourceInfo').textContent = `${name} · ${w}×${h}px`;
+  recompute();
+}
+
+async function loadFile(file) {
+  if (!file || !file.type.startsWith('image/')) return;
+  const url = await new Promise((res) => {
+    const r = new FileReader();
+    r.onload = () => res(r.result);
+    r.readAsDataURL(file);
+  });
+  await loadDataUrl(url, file.name.replace(/\.[^.]+$/, ''), false);
+}
+
+function buildPresetGallery() {
+  const gal = $('presetGallery');
+  const items = [
+    ...SWORD_PRESETS.map((p) => ({ name: p.name, dataUrl: p.dataUrl, raw: false, code: p.code || '' })),
+    { name: RAW_ARTWORK_SAMPLE.name, dataUrl: RAW_ARTWORK_SAMPLE.dataUrl, raw: true, code: 'RAW' },
+  ];
+  for (const it of items) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'preset-card'; b.dataset.name = it.name;
+    b.title = it.name;
+    const img = document.createElement('img');
+    img.src = it.dataUrl; img.alt = it.name; img.loading = 'lazy'; img.draggable = false;
+    const nm = document.createElement('span'); nm.className = 'pname'; nm.textContent = it.name;
+    const cd = document.createElement('span'); cd.className = 'pcode'; cd.textContent = it.code;
+    b.append(img, nm, cd);
+    b.addEventListener('click', () => loadDataUrl(it.dataUrl, it.name, it.raw));
+    gal.appendChild(b);
+  }
+}
+
+// ------------------------------------------------------------------- pipeline
+function readPixelizeOptions() {
+  return {
+    bgMode: $('optBgMode').value,
+    targetHeight: Number($('optGridHeight').value),
+    fitCanvas128x192: $('optFitCanvas').checked,
+    paletteMode: $('optPalette').value,
+    maxColors: Number($('optMaxColors').value),
+    selOut: $('optSelOut').checked,
+  };
+}
+function readOpticalOptions(bundleId) {
+  return {
+    bundleId,
+    processId: $('optProcess').value,
+    opticalLayers: Number($('optOpticalLayers').value),
+    microRecessLayers: Number($('optRecess').value),
+    outlineNoDither: $('optPreserveOutlines').checked,
+    customLut: state.lut || undefined,
+  };
+}
+function processPreset() { return PROCESS_PRESETS[$('optProcess').value] || PROCESS_PRESETS.u1_04_color_mixing; }
+
+function currentPitch() {
+  if (!state.processed) return 1;
+  const len = Number($('optSwordLength').value) || 120;
+  return len / Math.max(1, state.processed.h);
+}
+
+function buildMeshFor(solved) {
+  const proc = processPreset();
+  const optical = state.bundle !== 'solid4';
+  const stackPlan = solved.stackPlan || { width: solved.width, height: solved.height, stack: solved.stacks, recessLayers: solved.recessLayers ? Array.from(solved.recessLayers) : undefined, bundleId: solved.bundleId };
+  return buildToolheadMeshes(stackPlan, {
+    pitchMm: currentPitch(),
+    nozzleMm: proc.nozzleMm,
+    layerHeightMm: proc.layerHeight,
+    reflectorHeightMm: proc.reflectorHeight,
+    totalDepthMm: Number($('optTotalDepth').value),
+    bundleId: optical ? solved.bundleId : 'cmyw',
+    faceUp: $('optOrientation').value === 'face-up',
+    printabilityGuard: $('optGuard').checked,
+    keyringLoop: $('optKeyring').checked,
+  });
+}
+
+function syntheticSolid(solid, opt) {
+  const N = opt.opticalLayers || 5;
+  const stacks = new Array(solid.width * solid.height).fill(null);
+  for (let i = 0; i < stacks.length; i++) {
+    const ci = solid.assignments ? solid.assignments[i] : -1;
+    if (ci != null && ci >= 0) stacks[i] = new Array(N).fill(ci);
+  }
+  return {
+    width: solid.width, height: solid.height, bundleId: 'solid4', opticalLayers: N,
+    stacks, recessLayers: new Uint8Array(solid.width * solid.height),
+    previewRgba: solid.previewRgba, stats: solid.stats,
+    layerStats: null,
+    stackPlan: { width: solid.width, height: solid.height, stack: stacks, bundleId: 'solid4', opticalLayers: N },
+  };
+}
+
+function recompute() {
+  if (!state.raw) return;
+  clearTimeout(state.timer);
+  $('computeStatus').textContent = 'computing…';
+  state.timer = setTimeout(runPipeline, 30);
+}
+
+function runPipeline() {
+  try {
+    const { rgba, w, h } = state.raw;
+    const detect = detectNeedsPixelize(rgba, w, h);
+    const wantsPixelize = $('optPixelize').checked && detect.needsPixelize;
+    let processed;
+    if (wantsPixelize) {
+      const out = pixelizeArtwork(rgba, w, h, readPixelizeOptions());
+      processed = { rgba: out.rgba, w: out.width, h: out.height, detect };
+    } else {
+      processed = { rgba, w, h, detect };
+    }
+    state.processed = processed;
+    updateAutoBadge(processed, wantsPixelize);
+
+    const optBase = readOpticalOptions(state.bundle);
+    const t0 = performance.now();
+    const cmp = compareBundles(processed.rgba, processed.w, processed.h, optBase);
+    state.compare = cmp;
+    if (state.pendingRawSync && cmp.recommendedBundle && cmp.recommendedBundle !== 'solid4') {
+      applyBundle(cmp.recommendedBundle);
+      state.pendingRawSync = false;
+    }
+
+    if (state.bundle === 'solid4') {
+      state.solidResult = cmp.solid;
+      state.solved = syntheticSolid(cmp.solid, optBase);
+    } else {
+      state.solved = state.bundle === 'cmyg' ? cmp.cmygResult : cmp.cmywResult;
+      state.solidResult = cmp.solid;
+    }
+
+    state.mesh = buildMeshFor(state.solved);
+    try { state.meshVerify = verifyMeshResult(state.mesh); } catch { state.meshVerify = null; }
+
+    drawCanvases();
+    updateQuantCards();
+    updateBestBadges();
+    updateBundleHint();
+    buildZMap();
+    feedViewer();
+    $('computeStatus').textContent = `computed in ${Math.round(performance.now() - t0)}ms`;
+  } catch (err) {
+    console.error(err);
+    $('computeStatus').textContent = `Error: ${err.message}`;
+  }
+}
+
+function updateAutoBadge(processed, active) {
+  const badge = $('autoBadge');
+  const d = processed.detect;
+  if (!d.needsPixelize) {
+    badge.textContent = 'Native Pixel Art · 1:1 Preserved';
+    badge.className = 'badge badge-info';
+  } else if (active) {
+    badge.textContent = `High-Res Artwork · Dot Pipeline Active (${processed.w}×${processed.h})`;
+    badge.className = 'badge badge-info';
+  } else {
+    badge.textContent = `High-Res Artwork · Pixelizer Off (${d.width}×${d.height} raw)`;
+    badge.className = 'badge badge-warn';
+  }
+  $('rawStageBadge').hidden = !(state.raw && state.raw.isRawArtwork);
+}
+
+// -------------------------------------------------------------------- drawing
+function paintCanvas(canvas, rgba, w, h) {
+  if (!rgba) return;
+  canvas.width = w; canvas.height = h;
+  const g = canvas.getContext('2d');
+  g.imageSmoothingEnabled = false;
+  const img = new ImageData(new Uint8ClampedArray(rgba), w, h);
+  g.putImageData(img, 0, 0);
+}
+
+function drawCanvases() {
+  const p = state.processed, s = state.solved;
+  if (!p || !s) return;
+  paintCanvas($('canvasSource'), p.rgba, p.w, p.h);
+  paintCanvas($('canvasPreview'), s.previewRgba, s.width, s.height);
+  $('capSource').textContent = state.raw && state.raw.isRawArtwork && $('optPixelize').checked && p.detect.needsPixelize
+    ? 'SwordForge pixelized' : 'Source (dot-preserved)';
+  if (state.raw) paintCanvas($('canvasRawStage'), state.raw.rgba, state.raw.w, state.raw.h);
+  paintCanvas($('canvasPixelStage'), p.rgba, p.w, p.h);
+  paintCanvas($('canvasSimStage'), s.previewRgba, s.width, s.height);
+}
+
+function feedViewer() {
+  if (!state.viewer || !state.solved) return;
+  const s = state.solved;
+  const fils = state.bundle === 'solid4' ? FILAMENTS : bundleFilaments(s.bundleId);
+  state.viewer.setData({
+    width: s.width, height: s.height,
+    stacks: s.stacks,
+    recessLayers: s.recessLayers ? Array.from(s.recessLayers) : undefined,
+    bundleId: s.bundleId === 'solid4' ? 'cmyw' : s.bundleId,
+    opticalCount: s.opticalLayers,
+    compositeRgba: s.previewRgba,
+    filaments: fils,
+    faceDown: $('optOrientation').value !== 'face-up',
+    layerHeightMm: processPreset().layerHeight,
+    reflectorHeightMm: processPreset().reflectorHeight,
+    backingHeightMm: state.mesh ? state.mesh.backingHeightMm : undefined,
+    totalDepthMm: state.mesh ? state.mesh.totalDepthMm : Number($('optTotalDepth').value),
+    zLevels: state.mesh ? state.mesh.zLevels : undefined,
+  });
+  state.viewer.setExplode(Number($('optExplode').value) / 100);
+  state.viewer.setShowComposite($('optComposite').checked);
+  buildLayerFilter(s.opticalLayers);
+}
+
+function toolColor(t, bundleId) {
+  const fils = bundleFilaments(bundleId === 'solid4' ? 'cmyw' : (bundleId || state.bundle));
+  return fils[t] ? fils[t].hex : '#888';
+}
+
+function buildZMap() {
+  const grid = $('zmapGrid');
+  grid.innerHTML = '';
+  const s = state.solved;
+  if (!s) return;
+  const N = s.opticalLayers;
+  const proc = processPreset();
+  const lh = proc.layerHeight || 0.10;
+  const reflH = proc.reflectorHeight || 0.40;
+  const isGray = state.bundle === 'cmyg' || s.bundleId === 'cmyg';
+  const legend = $('zmapLegend');
+  if (legend) {
+    legend.innerHTML = '';
+    const items = [
+      ['T1 Cyan (#00C3FF)', '#00C3FF'], ['T2 Magenta (#F54399)', '#F54399'],
+      ['T3 Yellow (#FAE727)', '#FAE727'],
+      [isGray ? 'T4 Gray (#9199A4)' : 'T4 White (#F5F4F2)', isGray ? '#9199A4' : '#F5F4F2'],
+    ];
+    for (const [txt, hex] of items) {
+      const sp = document.createElement('span'); sp.className = 'lg';
+      sp.innerHTML = `<span class="sw" style="background:${hex}"></span>${txt}`;
+      legend.appendChild(sp);
+    }
+  }
+  const zfmt = (v) => `${v.toFixed(2)}`;
+  const mk = (title, sub, fillFn) => {
+    const cell = document.createElement('div'); cell.className = 'zmap-cell';
+    const c = document.createElement('canvas'); c.width = s.width; c.height = s.height;
+    const g = c.getContext('2d'); g.imageSmoothingEnabled = false;
+    const img = g.createImageData(s.width, s.height);
+    for (let i = 0; i < s.width * s.height; i++) {
+      const hex = fillFn(i);
+      if (!hex) continue;
+      const r = parseInt(hex.slice(1, 3), 16), gg = parseInt(hex.slice(3, 5), 16), b = parseInt(hex.slice(5, 7), 16);
+      img.data[i * 4] = r; img.data[i * 4 + 1] = gg; img.data[i * 4 + 2] = b; img.data[i * 4 + 3] = 255;
+    }
+    g.putImageData(img, 0, 0);
+    const cap = document.createElement('figcaption');
+    cap.innerHTML = `${title}<span class="zrange">${sub}</span>`;
+    cell.append(c, cap); grid.appendChild(cell);
+  };
+  for (let l = 0; l < N; l++) {
+    mk(`L${l + 1}`, `L${l + 1} · ${zfmt(l * lh)}–${zfmt((l + 1) * lh)}mm`, (i) => {
+      const st = s.stacks[i];
+      if (!st) return null;
+      const t = st[l];
+      return t >= 0 ? toolColor(t, state.bundle === 'solid4' ? 'cmyw' : s.bundleId) : '#101c28';
+    });
+  }
+  const reflZ0 = N * lh, reflZ1 = reflZ0 + reflH;
+  mk(`Reflector (T4 ${isGray ? 'G' : 'W'})`, `Reflector (T4) · ${zfmt(reflZ0)}–${zfmt(reflZ1)}mm`, (i) => (s.stacks[i] ? toolColor(3, state.bundle === 'solid4' ? 'cmyw' : s.bundleId) : null));
+  const totalDepthMm = state.mesh ? state.mesh.totalDepthMm : Number($('optTotalDepth').value) || 2.0;
+  const backingH = Math.max(0, totalDepthMm - reflZ1);
+  mk('Backing (T4)', `Backing (T4) · ${zfmt(reflZ1)}–${zfmt(reflZ1 + backingH)}mm`, (i) => (s.stacks[i] ? '#4A5668' : null));
+}
+
+// ----------------------------------------------------------------- quant cards
+function updateBestBadges() {
+  const rec = state.compare ? state.compare.recommendedBundle : null;
+  document.querySelectorAll('[data-best-for]').forEach((el) => {
+    el.hidden = el.dataset.bestFor !== rec;
+  });
+}
+
+function updateBundleHint() {
+  const hints = {
+    cmyw: 'CMYW (White reflector) — best for vivid/saturated sprites.',
+    cmyg: 'CMYG (Gray reflector) — darker, more muted output; wins on neutral/dark art.',
+    solid4: 'Baseline: 4 solid colors only, no optical mixing. Compare its ΔE against Full Spectrum below.',
+  };
+  $('bundleHint').textContent = hints[state.bundle] || '';
+  document.querySelectorAll('.swatches .swatch[data-gray]')?.forEach(() => {});
+  renderSwatches();
+}
+
+function renderSwatches() {
+  const wrap = $('filamentSwatches');
+  wrap.innerHTML = '';
+  const list = state.bundle === 'cmyg'
+    ? [...FILAMENTS.slice(0, 3), FILAMENT_GRAY]
+    : FILAMENTS;
+  for (const f of list) {
+    const d = document.createElement('div'); d.className = 'swatch';
+    const tdLabel = f.id === 'T4'
+      ? (state.bundle === 'cmyg' ? 'TD 8.8' : 'TD 6.5')
+      : `TD ${f.tdMm}`;
+    d.innerHTML = `<span class="sw" style="background:${f.hex}"></span><strong>${f.id}</strong> ${f.name}<br><span class="sku">SKU ${f.sku} · ${tdLabel}</span>`;
+    wrap.appendChild(d);
+  }
+  const note = document.createElement('div'); note.className = 'swatch';
+  note.innerHTML = state.bundle === 'cmyg'
+    ? '<span class="sku">T4<br>Gray 34265 · TD 8.8</span>'
+    : '<span class="sku">T4 alternate<br>Gray 34265 · TD 8.8</span>';
+  wrap.appendChild(note);
+}
+
+function updateQuantCards() {
+  const cmp = state.compare, s = state.solved, mesh = state.mesh;
+  if (!cmp || !s) return;
+  const label = { solid4: '4-Color Solid', cmyw: 'Full Spectrum White (CMYW)', cmyg: 'Full Spectrum Gray (CMYG)' };
+  const rows = [
+    ['solid4', cmp.solid4.stats],
+    ['cmyw', cmp.cmyw.stats],
+    ['cmyg', cmp.cmyg.stats],
+  ];
+  const tbody = $('bundleTable').querySelector('tbody');
+  tbody.innerHTML = rows.map(([key, st]) => {
+    const rec = key === cmp.recommendedBundle;
+    return `<tr class="${rec ? 'recommended' : ''}"><td>${label[key]}</td><td class="mono">${fmt(st.meanDeltaE00)}</td><td class="mono">${fmt(st.p95DeltaE00)}</td><td class="mono">${st.uniqueColors}</td><td class="badge-cell">${rec ? '<span class="mini-badge">Best ΔE</span>' : ''}</td></tr>`;
+  }).join('');
+
+  const layerStats = s.layerStats || (cmp[state.bundle === 'solid4' ? 'solid4' : state.bundle]?.layerStats);
+  const est = estimateU1VsSingleNozzle(layerStats || [], mesh ? mesh.totalDepthMm : Number($('optTotalDepth').value), processPreset().nozzleMm, { processId: $('optProcess').value });
+  const mmss = (sec) => `${Math.floor(sec / 60)}m ${String(Math.round(sec % 60)).padStart(2, '0')}s`;
+  $('swapCard').innerHTML = `
+    <dt>Optical-layer swaps (${est.totalToolChanges})</dt><dd class="mono">${est.totalToolChanges}</dd>
+    <dt>Full 3MF incl. preload &amp; T4 backing</dt><dd class="mono">~${est.totalToolChanges + 4}–${est.totalToolChanges + 6} swaps</dd>
+    <dt>U1 SnapSwap (5s/swap)</dt><dd class="mono">${mmss(est.u1.totalSwapTimeSec)}</dd>
+    <dt>Single-nozzle AMS (est. 90s/swap)</dt><dd class="mono">est. ${mmss(est.singleNozzleAMS.totalSwapTimeSec)}</dd>
+    <dt>U1 purge (est.)</dt><dd class="mono">est. ${fmt(est.u1.estimatedPurgeGrams, 2)} g</dd>
+    <dt>AMS purge waste (est. 0.8–1.2 g/change)</dt><dd class="mono">est. ${fmt(est.singleNozzleAMS.estimatedPurgeGrams, 1)} g</dd>
+    <dt>Time saved (est.)</dt><dd class="mono">${mmss(Math.max(0, est.timeSavedSec))}</dd>`;
+
+  if (mesh) {
+    const pitch = mesh.pitchMm;
+    $('fitCard').innerHTML = `
+      <dt>Model W × H × D</dt><dd class="mono">${fmt(mesh.widthMm, 1)} × ${fmt(mesh.heightMm, 1)} × ${fmt(mesh.totalDepthMm, 2)} mm</dd>
+      <dt>Build plate</dt><dd class="mono">270 × 270 mm</dd>
+      <dt>Pixel pitch</dt><dd class="mono">${fmt(pitch, 3)} mm/px</dd>
+      <dt>Triangles</dt><dd class="mono">${(mesh.meshes || []).reduce((a, m) => a + (m.triangleCount || 0), 0).toLocaleString()}</dd>`;
+    const warn = $('fitWarnings');
+    warn.innerHTML = '';
+    if (mesh.heightMm > 270 || mesh.widthMm > 270) {
+      warn.innerHTML += '<span class="warn-badge">Exceeds 270×270mm plate</span>';
+    }
+    if (pitch < processPreset().nozzleMm * 1.5) {
+      const span = document.createElement('span'); span.className = 'warn-badge';
+      span.textContent = `Pitch < 1.5× nozzle (${fmt(processPreset().nozzleMm, 2)}mm) — thin features may not resolve`;
+      warn.appendChild(span);
+    }
+    (mesh.warnings || []).forEach((wn) => {
+      if (wn.code === 'pitch_lt_nozzle' || wn.code === 'pitch_lt_1.5_nozzle') {
+        const span = document.createElement('span'); span.className = 'warn-badge';
+        span.textContent = wn.message; warn.appendChild(span);
+      }
+    });
+  }
+}
+
+// ----------------------------------------------------------------------- loupe
+function stackLabel(stack, bundleId) {
+  if (!stack) return '<span class="muted">transparent / no stack</span>';
+  const fils = bundleFilaments(bundleId === 'solid4' ? 'cmyw' : bundleId);
+  const isGray = bundleId === 'cmyg';
+  return stack.map((t, li) => {
+    if (t < 0) return `<span class="stack-chip">void</span>`;
+    const letter = t === 3 ? (isGray ? 'G' : 'W') : TOOL_LETTER[t];
+    const name = fils[t] ? `${fils[t].id} ${letter}` : `T${t + 1}`;
+    const hex = fils[t] ? fils[t].hex : '#888';
+    const t4Style = t === 3 ? `;background:${hex};color:#111` : '';
+    return `<span class="stack-chip" title="layer ${li + 1}" style="border-color:${hex}${t4Style}">${name}</span>`;
+  }).join(' ');
+}
+
+function attachLoupe(canvas, isPreview) {
+  const host = canvas.parentElement;
+  let cursorBox = null;
+  if (host) {
+    cursorBox = document.createElement('div');
+    cursorBox.className = 'loupe-cursor';
+    host.appendChild(cursorBox);
+  }
+  canvas.addEventListener('pointermove', (e) => {
+    const p = state.processed, s = state.solved;
+    if (!p || !s) return;
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const x = clamp(Math.floor(((e.clientX - rect.left) / rect.width) * s.width), 0, s.width - 1);
+    const y = clamp(Math.floor(((e.clientY - rect.top) / rect.height) * s.height), 0, s.height - 1);
+    if (cursorBox && host) {
+      const hr = host.getBoundingClientRect();
+      const cr = canvas.getBoundingClientRect();
+      const size = Math.max(12, cr.width / Math.max(1, s.width), cr.height / Math.max(1, s.height));
+      cursorBox.style.width = `${size}px`; cursorBox.style.height = `${size}px`;
+      cursorBox.style.left = `${cr.left - hr.left + ((x + 0.5) / s.width) * cr.width}px`;
+      cursorBox.style.top = `${cr.top - hr.top + ((y + 0.5) / s.height) * cr.height}px`;
+      cursorBox.style.display = 'block';
+    }
+    const idx = y * s.width + x;
+    const srcRgba = p.rgba;
+    const srcAlpha = srcRgba[idx * 4 + 3];
+    const prevRgba = s.previewRgba;
+    const stack = s.stacks ? s.stacks[idx] : null;
+    let de = '—';
+    if (srcAlpha >= 128 && stack) {
+      de = fmt(deltaE2000(
+        rgbToLab([srcRgba[idx * 4], srcRgba[idx * 4 + 1], srcRgba[idx * 4 + 2]]),
+        rgbToLab([prevRgba[idx * 4], prevRgba[idx * 4 + 1], prevRgba[idx * 4 + 2]]),
+      ));
+    }
+    const srcHex = srcAlpha < 128 ? 'transparent' : hexOf(srcRgba, idx);
+    const outHex = stack ? hexOf(prevRgba, idx) : 'transparent';
+    $('loupe').innerHTML =
+      `<span>px (${x}, ${y})</span>` +
+      `<span><span class="swchip" style="background:${srcAlpha >= 128 ? srcHex : 'transparent'}"></span>src ${srcHex}</span>` +
+      `<span><span class="swchip" style="background:${stack ? outHex : 'transparent'}"></span>out ${outHex}</span>` +
+      `<span>ΔE<sub>00</sub> <strong>${de}</strong></span>` +
+      `<span>${stackLabel(stack, s.bundleId)}</span>`;
+    void isPreview;
+  });
+  canvas.addEventListener('pointerleave', () => {
+    if (cursorBox) cursorBox.style.display = 'none';
+    $('loupe').innerHTML = '<span class="muted">Hover over the simulated print to inspect ΔE<sub>00</sub> &amp; exact 5-layer toolhead stack.</span>';
+  });
+}
+
+// ------------------------------------------------------------------ layer chips
+function buildLayerFilter(n) {
+  const wrap = $('layerFilter');
+  wrap.innerHTML = '';
+  const mkChip = (txt, val) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'chip'; b.textContent = txt; b.dataset.layer = String(val);
+    b.addEventListener('click', () => {
+      wrap.querySelectorAll('.chip').forEach((c) => c.classList.toggle('active', c === b));
+      if (!state.viewer) return;
+      if (val === 'reflector') state.viewer.setActiveLayer('reflector');
+      else if (val === -1) state.viewer.setActiveLayer(-1);
+      else state.viewer.setActiveLayer(Number(val));
+    });
+    wrap.appendChild(b);
+    return b;
+  };
+  mkChip('All', -1).classList.add('active');
+  for (let l = 0; l < n; l++) mkChip(`L${l + 1}`, l);
+  mkChip('Refl', 'reflector');
+  mkChip('Back', 'backing');
+}
+
+// ---------------------------------------------------------------------- export
+async function ensureMesh() {
+  if (!state.solved) throw new Error('No artwork solved yet');
+  if (!state.mesh) state.mesh = buildMeshFor(state.solved);
+  return state.mesh;
+}
+
+async function onExport3mf() {
+  const btn = $('btnExport3mf');
+  const status = $('exportStatus');
+  btn.disabled = true;
+  try {
+    status.textContent = 'meshing + DEFLATE compressing…';
+    await new Promise((r) => setTimeout(r, 10));
+    const mesh = await ensureMesh();
+    const verify = verifyMeshResult(mesh);
+    state.meshVerify = verify;
+    const name = slug(state.raw ? state.raw.name : 'pixelforge');
+    const bytes = await exportU13mf(mesh, {
+      bundleId: state.bundle === 'solid4' ? 'cmyw' : state.bundle,
+      title: `PixelForge ${state.raw ? state.raw.name : ''}`,
+      processId: $('optProcess').value,
+    });
+    download(bytes, `${name}_u1_fullspectrum.3mf`);
+    const tris = verify.totalTriangles ?? (mesh.meshes || []).reduce((a, m) => a + (m.triangleCount || 0), 0);
+    const kb = (bytes.byteLength / 1024).toFixed(1);
+    status.textContent = `${verify.ok ? '✓ manifold OK' : '⚠ manifold warnings'} · ${tris.toLocaleString()} triangles · ${kb} KB`;
+  } catch (err) {
+    console.error(err);
+    status.textContent = `Export failed: ${err.message}`;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function onExportStl() {
+  try {
+    const mesh = state.mesh || (state.solved ? buildMeshFor(state.solved) : null);
+    if (!mesh) { $('exportStatus').textContent = 'Solve an artwork first.'; return; }
+    const bytes = exportBinarySTL(mesh);
+    download(bytes, `${slug(state.raw ? state.raw.name : 'pixelforge')}_monochrome.stl`);
+    $('exportStatus').textContent = `STL exported · ${(bytes.byteLength / 1024).toFixed(1)} KB (monochrome — all toolheads merged)`;
+  } catch (err) {
+    $('exportStatus').textContent = `STL export failed: ${err.message}`;
+  }
+}
+
+// ----------------------------------------------------------------- calibration
+async function onCalibrationTile() {
+  try {
+    $('lutStatus').textContent = 'Generating 64-patch tile…';
+    const res = await generateCalibrationTile(state.bundle === 'solid4' ? 'cmyw' : state.bundle, $('optProcess').value, {});
+    state.calibManifest = res.manifest;
+    download(res.bytes, 'pixelforge_64patch_calibration_tile.3mf');
+    $('lutStatus').textContent = `Tile exported · ${res.manifest.patchCount} patches · ${fmt(res.manifest.widthMm, 1)}×${fmt(res.manifest.heightMm, 1)}mm · triangles ${res.manifest.verification.totalTriangles?.toLocaleString() ?? '—'}`;
+  } catch (err) {
+    $('lutStatus').textContent = `Tile failed: ${err.message}`;
+  }
+}
+
+function downloadManifest(manifest) {
+  const m = manifest || state.calibManifest;
+  if (m) { download(new Blob([JSON.stringify(m, null, 2)], { type: 'application/json' }), 'pixelforge_calibration_manifest.json'); return; }
+  // Generate manifest without re-exporting tile bytes to the user.
+  generateCalibrationTile(state.bundle === 'solid4' ? 'cmyw' : state.bundle, $('optProcess').value, {}).then((res) => {
+    state.calibManifest = res.manifest;
+    download(new Blob([JSON.stringify(res.manifest, null, 2)], { type: 'application/json' }), 'pixelforge_calibration_manifest.json');
+  });
+}
+
+// ------------------------------------------------------------------- benchmark
+async function loadBenchmark() {
+  const tbody = $('benchTable').querySelector('tbody');
+  const intro = $('benchIntro');
+  try {
+    const res = await fetch('./benchmarks/u1_orca_benchmark.json', { cache: 'no-cache' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    const fmtTime = (sec) => {
+      if (typeof sec !== 'number') return '—';
+      const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = Math.round(sec % 60);
+      return h ? `${h}h ${m}m ${s}s` : `${m}m ${s}s`;
+    };
+    const rows = [];
+    const presets = Array.isArray(data.presets) ? data.presets : [];
+    for (const p of presets) {
+      const slices = Array.isArray(p.slices) && p.slices.length ? p.slices : [p.slice].filter(Boolean);
+      const rec = slices.find((x) => x.note === 'recommended') || slices[0];
+      if (!rec) continue;
+      const sl = rec.slice && rec.slice.sliced ? rec.slice.sliced : null;
+      const meshInfo = rec.mesh || {};
+      const b = p.bundles || {};
+      const solidMean = b.solid4 && b.solid4.meanDeltaE00;
+      const recBundle = p.recommendedBundle || rec.bundleId;
+      const recMean = b[recBundle] && b[recBundle].meanDeltaE00;
+      const saved = (typeof solidMean === 'number' && typeof recMean === 'number' && solidMean > 0)
+        ? `${(((solidMean - recMean) / solidMean) * 100).toFixed(1)}%` : '—';
+      const vm = rec.manifold && rec.manifold.verifyMeshResult ? rec.manifold.verifyMeshResult : null;
+      const nonMan = vm ? (vm.totalNonManifoldEdges ?? (vm.results || []).reduce((a, r) => a + (r.nonManifoldEdges || 0), 0)) : undefined;
+      const manifoldTxt = vm && vm.ok === true && (nonMan === 0 || nonMan === undefined) ? '<span class="manifold-pass">PASS (0 err)</span>' : (vm ? 'Fail' : '—');
+      const totalLayers = sl ? sl.totalLayers : undefined;
+      const layersTxt = typeof totalLayers === 'number' ? `${totalLayers} (${meshInfo.opticalLayers ?? 5} opt)` : `${meshInfo.opticalLayers ?? '—'} opt`;
+      rows.push(`<tr><td>${escapeHtml(p.name || rec.name || p.id)}</td><td>${escapeHtml(recBundle)}</td><td class="mono">${layersTxt}</td><td class="mono">${sl ? sl.totalToolChanges : '—'}</td><td class="mono">${sl ? fmtTime(sl.estimatedTimeSec) : '—'}</td><td class="mono">${sl && typeof sl.totalFilamentG === 'number' ? sl.totalFilamentG.toFixed(2) + ' g' : '—'}</td><td class="mono">${manifoldTxt}</td><td class="mono">${typeof recMean === 'number' ? recMean.toFixed(2) : '—'}</td><td class="mono">${saved}</td></tr>`);
+    }
+    const cal = data.calibrationTile;
+    if (cal) {
+      const sl = cal.slice && cal.slice.sliced ? cal.slice.sliced : null;
+      const mi = cal.mesh || {};
+      const calVm = cal.manifold && cal.manifold.verifyMeshResult ? cal.manifold.verifyMeshResult : null;
+      const calNonMan = calVm ? (calVm.totalNonManifoldEdges ?? (calVm.results || []).reduce((a, r) => a + (r.nonManifoldEdges || 0), 0)) : undefined;
+      const calManifoldTxt = calVm && calVm.ok === true && (calNonMan === 0 || calNonMan === undefined) ? '<span class="manifold-pass">PASS (0 err)</span>' : (calVm ? 'Fail' : '—');
+      const calLayersTxt = sl && typeof sl.totalLayers === 'number' ? `${sl.totalLayers} (${mi.opticalLayers ?? 5} opt)` : `${mi.opticalLayers ?? 5} opt`;
+      rows.push(`<tr><td>64-Patch Calibration Tile</td><td>cmyw</td><td class="mono">${calLayersTxt}</td><td class="mono">${sl ? sl.totalToolChanges : '—'}</td><td class="mono">${sl ? fmtTime(sl.estimatedTimeSec) : '—'}</td><td class="mono">${sl && typeof sl.totalFilamentG === 'number' ? sl.totalFilamentG.toFixed(2) + ' g' : '—'}</td><td class="mono">${calManifoldTxt}</td><td class="mono">—</td><td class="mono">—</td></tr>`);
+    }
+    if (!rows.length) throw new Error('No preset slices in benchmark file');
+    tbody.innerHTML = rows.join('');
+    const fmtUtc = (iso) => {
+      const d = new Date(iso);
+      if (Number.isNaN(d.getTime())) return '';
+      const p2 = (n) => String(n).padStart(2, '0');
+      return `${d.getUTCFullYear()}-${p2(d.getUTCMonth() + 1)}-${p2(d.getUTCDate())} ${p2(d.getUTCHours())}:${p2(d.getUTCMinutes())} UTC`;
+    };
+    const when = data.generatedAt ? fmtUtc(data.generatedAt) : '';
+    const ver = (data.presets && data.presets[0] && data.presets[0].slices && data.presets[0].slices[0] && data.presets[0].slices[0].slice && data.presets[0].slices[0].slice.sliced && data.presets[0].slices[0].slice.sliced.slicerVersion) || 'Snapmaker Orca 2.4.3';
+    const verClean = ver.replace(/^generated by\s+/i, '');
+    intro.textContent = `${verClean.includes('Orca') ? verClean : 'Snapmaker Orca 2.4.3'}${when ? ' · ' + when : ''} — headless slicing of every preset + the 64-patch tile with official U1 profiles: printer "Snapmaker U1 (0.4 nozzle)", process "0.10mm Color Mixing @Snapmaker U1", filament "Snapmaker PLA Full Spectrum @U1".`;
+  } catch (err) {
+    tbody.innerHTML = `<tr><td colspan="9" class="muted">Benchmark data not loaded (${escapeHtml(err.message)}). Run <span class="mono">node scripts/benchmark_u1_orca.mjs</span> to generate benchmarks/u1_orca_benchmark.json, then reload — or view the numbers in the live ΔE strip above.</td></tr>`;
+    intro.textContent = 'Verified benchmark file not available in this deployment yet.';
+  }
+}
+function escapeHtml(s) {
+  return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+// ------------------------------------------------------------------------ init
+function syncOutputs() {
+  $('outGridHeight').textContent = `${$('optGridHeight').value}px`;
+  $('outMaxColors').textContent = $('optMaxColors').value;
+  $('outSwordLength').textContent = `${$('optSwordLength').value}mm`;
+  $('outTotalDepth').textContent = `${Number($('optTotalDepth').value).toFixed(1)}mm`;
+  $('outExplode').textContent = `${$('optExplode').value}%`;
+}
+
+function wire() {
+  buildPresetGallery();
+  renderSwatches();
+
+  state.viewer = createExplodedViewer($('viewer3d'), { showComposite: false });
+  attachLoupe($('canvasSource'), false);
+  attachLoupe($('canvasPreview'), true);
+
+  $('btnTryRaw').addEventListener('click', async () => {
+    $('optPixelize').checked = true;
+    await loadDataUrl(RAW_ARTWORK_SAMPLE.dataUrl, RAW_ARTWORK_SAMPLE.name, true);
+  });
+  $('fileUpload').addEventListener('change', (e) => { loadFile(e.target.files[0]); e.target.value = ''; });
+  $('btnTileTop').addEventListener('click', onCalibrationTile);
+  $('btnTile').addEventListener('click', onCalibrationTile);
+  $('btnManifest').addEventListener('click', () => downloadManifest());
+  $('btnResetLut').addEventListener('click', () => {
+    state.lut = null;
+    $('lutStatus').textContent = 'LUT: theoretical TD restored (measured LUT cleared)';
+    recompute();
+  });
+  $('fileLut').addEventListener('change', async (e) => {
+    const f = e.target.files[0]; e.target.value = '';
+    if (!f) return;
+    try {
+      const text = await f.text();
+      const lut = parseCalibrationLut(text);
+      state.lut = lut;
+      const errs = lut.errors && lut.errors.length ? ` (${lut.errors.length} patch errors skipped)` : '';
+      $('lutStatus').textContent = `Measured LUT imported · ${lut.entries ? lut.entries.length : 0} patches${errs}`;
+      recompute();
+    } catch (err) {
+      $('lutStatus').textContent = `LUT import failed: ${err.message}`;
+    }
+  });
+
+  document.querySelectorAll('.bundle-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.bundle-btn').forEach((b) => b.classList.toggle('active', b === btn));
+      state.bundle = btn.dataset.bundle;
+      updateBundleHint();
+      recompute();
+    });
+  });
+
+  const recomputeIds = ['optBgMode', 'optPalette', 'optProcess', 'optOpticalLayers', 'optOrientation', 'optRecess'];
+  recomputeIds.forEach((id) => $(id).addEventListener('change', () => { updateBundleHint(); recompute(); }));
+  ['optPixelize', 'optFitCanvas', 'optSelOut', 'optPreserveOutlines', 'optGuard', 'optKeyring'].forEach((id) =>
+    $(id).addEventListener('change', recompute));
+  ['optGridHeight', 'optMaxColors', 'optSwordLength', 'optTotalDepth'].forEach((id) =>
+    $(id).addEventListener('input', () => { syncOutputs(); recompute(); }));
+
+  $('btnDownloadPixelized').addEventListener('click', () => {
+    const p = state.processed;
+    if (!p) return;
+    const c = document.createElement('canvas'); c.width = p.w; c.height = p.h;
+    const g = c.getContext('2d');
+    g.putImageData(new ImageData(new Uint8ClampedArray(p.rgba), p.w, p.h), 0, 0);
+    c.toBlob((blob) => { if (blob) download(blob, `${slug(state.raw ? state.raw.name : 'pixelized')}_pixelized.png`); }, 'image/png');
+  });
+
+  document.querySelectorAll('.view-tab').forEach((tab) => {
+    tab.addEventListener('click', () => activateView(tab.dataset.view));
+  });
+  $('btnStage1Toggle')?.addEventListener('click', () => setStage1Collapsed(!$('stage1Body').hidden));
+
+  $('optExplode').addEventListener('input', () => {
+    syncOutputs();
+    if (state.viewer) state.viewer.setExplode(Number($('optExplode').value) / 100);
+  });
+  $('optComposite').addEventListener('change', () => {
+    if (state.viewer) state.viewer.setShowComposite($('optComposite').checked);
+  });
+  $('btnResetView').addEventListener('click', () => { if (state.viewer) state.viewer.resetView(); });
+  $('toolFilter').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-tool]');
+    if (!b || !state.viewer) return;
+    $('toolFilter').querySelectorAll('.chip').forEach((c) => c.classList.toggle('active', c === b));
+    state.viewer.setToolFilter(Number(b.dataset.tool));
+  });
+
+  $('btnExport3mf').addEventListener('click', onExport3mf);
+  $('btnExportHeader')?.addEventListener('click', onExport3mf);
+  $('btnExportStl').addEventListener('click', onExportStl);
+  $('btnPrintGuide')?.addEventListener('click', () => {
+    const guide = $('printGuide'), btn = $('btnPrintGuide');
+    guide.hidden = !guide.hidden;
+    btn.setAttribute('aria-expanded', guide.hidden ? 'false' : 'true');
+    btn.classList.toggle('btn-primary', !guide.hidden);
+  });
+
+  // drag & drop anywhere
+  let dragDepth = 0;
+  window.addEventListener('dragenter', (e) => {
+    if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) {
+      dragDepth++; $('dropOverlay').hidden = false; document.body.classList.add('dragging');
+    }
+  });
+  window.addEventListener('dragleave', () => {
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (!dragDepth) { $('dropOverlay').hidden = true; document.body.classList.remove('dragging'); }
+  });
+  window.addEventListener('dragover', (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) e.preventDefault(); });
+  window.addEventListener('drop', (e) => {
+    e.preventDefault(); dragDepth = 0;
+    $('dropOverlay').hidden = true; document.body.classList.remove('dragging');
+    const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (f) loadFile(f);
+  });
+
+  syncOutputs();
+  updateBundleHint();
+}
+
+async function init() {
+  wire();
+  loadBenchmark();
+  const hero = SWORD_PRESETS.find((p) => p.id === 'e02_fire') || SWORD_PRESETS[0];
+  if (hero) await loadDataUrl(hero.dataUrl, hero.name, false);
+}
+
+init().catch((err) => {
+  console.error(err);
+  $('computeStatus').textContent = `Startup error: ${err.message}`;
+});

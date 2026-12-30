@@ -1,0 +1,10 @@
+_sponsorship_upload/
+.DS_Store
+Thumbs.db
+*.log
+node_modules/
+.vscode/
+.idea/
+*.tmp
+*.swp
+scratch/

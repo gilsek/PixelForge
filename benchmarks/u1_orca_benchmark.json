@@ -1,0 +1,2284 @@
+{
+  "generatedAt": "2026-12-30T07:04:43.479Z",
+  "orcaExe": "C:\\Program Files\\Snapmaker_Orca\\snapmaker-orca.exe",
+  "profiles": {
+    "machine": "C:\\Program Files\\Snapmaker_Orca\\resources\\profiles\\Snapmaker\\machine\\Snapmaker U1 (0.4 nozzle).json",
+    "process": "C:\\Program Files\\Snapmaker_Orca\\resources\\profiles\\Snapmaker\\process\\0.10mm Color Mixing @Snapmaker U1 (0.4 nozzle).json",
+    "filament": "C:\\Program Files\\Snapmaker_Orca\\resources\\profiles\\Snapmaker\\filament\\Snapmaker PLA Full Spectrum @U1 0.4 nozzle.json"
+  },
+  "config": {
+    "lengthMm": 120,
+    "processId": "u1_04_color_mixing",
+    "opticalLayers": 5,
+    "faceDown": true,
+    "layerHeightMm": 0.1
+  },
+  "presets": [
+    {
+      "id": "steel_anchor",
+      "name": "Steel Sword (Anchor)",
+      "code": "01",
+      "width": 128,
+      "height": 192,
+      "pitchMm": 0.625,
+      "bundles": {
+        "solid4": {
+          "meanDeltaE00": 39.826183211556206,
+          "meanDeltaE2000": 39.826183211556206,
+          "p95DeltaE00": 66.62797077129376,
+          "p95DeltaE2000": 66.62797077129376,
+          "maxDeltaE2000": 66.62797077129376,
+          "uniqueColors": 4,
+          "uniquePaletteEntries": null,
+          "opaquePixels": 1948
+        },
+        "cmyw": {
+          "meanDeltaE00": 13.49909052821623,
+          "meanDeltaE2000": 13.49909052821623,
+          "p95DeltaE00": 27.960373313714836,
+          "p95DeltaE2000": 27.960373313714836,
+          "maxDeltaE2000": 27.960373313714836,
+          "uniqueColors": 11,
+          "uniquePaletteEntries": 11,
+          "opaquePixels": 1948
+        },
+        "cmyg": {
+          "meanDeltaE00": 13.984815713287768,
+          "meanDeltaE2000": 13.984815713287768,
+          "p95DeltaE00": 28.666729054358147,
+          "p95DeltaE2000": 28.666729054358147,
+          "maxDeltaE2000": 32.18452052989915,
+          "uniqueColors": 9,
+          "uniquePaletteEntries": 9,
+          "opaquePixels": 1948
+        }
+      },
+      "recommendedBundle": "cmyw",
+      "neutralDrift": {
+        "cmyw": {
+          "lowChromaPixels": 1941,
+          "meanPredChroma": 4.852,
+          "maxPredChroma": 10.507,
+          "maxPredA": 5.423,
+          "minPredA": -0.018,
+          "magentaOver15": 0,
+          "limeUnderMinus15": 0
+        },
+        "cmyg": {
+          "lowChromaPixels": 1941,
+          "meanPredChroma": 5.33,
+          "maxPredChroma": 8.685,
+          "maxPredA": 2.387,
+          "minPredA": -1.855,
+          "magentaOver15": 0,
+          "limeUnderMinus15": 0
+        }
+      },
+      "slices": [
+        {
+          "id": "steel_anchor",
+          "name": "Steel Sword (Anchor)",
+          "label": "steel_anchor_rec_cmyw",
+          "note": "recommended",
+          "bundleId": "cmyw",
+          "pitchMm": 0.625,
+          "mesh": {
+            "widthMm": 80,
+            "heightMm": 120,
+            "totalDepthMm": 2,
+            "opticalLayers": 5,
+            "triangles": 93544
+          },
+          "manifold": {
+            "verifyMeshResult": {
+              "ok": true,
+              "results": [
+                {
+                  "toolhead": 0,
+                  "name": "T1_Cyan_34267",
+                  "ok": true,
+                  "errors": [],
+                  "boundaryEdges": 0,
+                  "nonManifoldEdges": 0,
+                  "directionErrors": 0,
+                  "degenerateTriangles": 0,
+                  "tJunctions": 0,
+                  "edgeCount": 23280,
+                  "triangleCount": 15520,
+                  "vertexCount": 7896,
+                  "signedVolume": 74.17968749999709
+                },
+                {
+                  "toolhead": 1,
+                  "name": "T2_Magenta_34268",
+                  "ok": true,
+                  "errors": [],
+                  "boundaryEdges": 0,
+                  "nonManifoldEdges": 0,
+                  "directionErrors": 0,
+                  "degenerateTriangles": 0,
+                  "tJunctions": 0,
+                  "edgeCount": 44460,
+                  "triangleCount": 29640,
+                  "vertexCount": 15106,
+                  "signedVolume": 112.61718749999024
+                },
+                {
+                  "toolhead": 2,
+                  "name": "T3_Yellow_34269",
+                  "ok": true,
+                  "errors": [],
+                  "boundaryEdges": 0,
+                  "nonManifoldEdges": 0,
+                  "directionErrors": 0,
+                  "degenerateTriangles": 0,
+                  "tJunctions": 0,
+                  "edgeCount": 40950,
+                  "triangleCount": 27300,
+                  "vertexCount": 14136,
+                  "signedVolume": 92.89062499999193
+                },
+                {
+                  "toolhead": 3,
+                  "name": "T4_White_34266",
+                  "ok": true,
+                  "errors": [],
+                  "boundaryEdges": 0,
+                  "nonManifoldEdges": 0,
+                  "directionErrors": 0,
+                  "degenerateTriangles": 0,
+                  "tJunctions": 0,
+                  "edgeCount": 31626,
+                  "triangleCount": 21084,
+                  "vertexCount": 10596,
+                  "signedVolume": 1242.1874999999495
+                }
+              ],
+              "totalBoundaryEdges": 0,
+              "totalNonManifoldEdges": 0,
+              "totalTriangles": 93544
+            },
+            "perToolhead": [
+              {
+                "toolhead": 0,
+                "name": "T1_Cyan_34267",
+                "triangles": 15520,
+                "manifold": {
+                  "ok": true,
+                  "errors": [],
+                  "boundaryEdges": 0,
+                  "nonManifoldEdges": 0,
+                  "directionErrors": 0,
+                  "degenerateTriangles": 0,
+                  "tJunctions": 0,
+                  "edgeCount": 23280,
+                  "triangleCount": 15520,
+                  "vertexCount": 7896,
+                  "signedVolume": 74.17968749999709
+                }
+              },
+              {
+                "toolhead": 1,
+                "name": "T2_Magenta_34268",
+                "triangles": 29640,
+                "manifold": {
+                  "ok": true,
+                  "errors": [],
+                  "boundaryEdges": 0,
+                  "nonManifoldEdges": 0,
+                  "directionErrors": 0,
+                  "degenerateTriangles": 0,
+                  "tJunctions": 0,
+                  "edgeCount": 44460,
+                  "triangleCount": 29640,
+                  "vertexCount": 15106,
+                  "signedVolume": 112.61718749999024
+                }
+              },
+              {
+                "toolhead": 2,
+                "name": "T3_Yellow_34269",
+                "triangles": 27300,
+                "manifold": {
+                  "ok": true,
+                  "errors": [],
+                  "boundaryEdges": 0,
+                  "nonManifoldEdges": 0,
+                  "directionErrors": 0,
+                  "degenerateTriangles": 0,
+                  "tJunctions": 0,
+                  "edgeCount": 40950,
+                  "triangleCount": 27300,
+                  "vertexCount": 14136,
+                  "signedVolume": 92.89062499999193
+                }
+              },
+              {
+                "toolhead": 3,
+                "name": "T4_White_34266",
+                "triangles": 21084,
+                "manifold": {
+                  "ok": true,
+                  "errors": [],
+                  "boundaryEdges": 0,
+                  "nonManifoldEdges": 0,
+                  "directionErrors": 0,
+                  "degenerateTriangles": 0,
+                  "tJunctions": 0,
+                  "edgeCount": 31626,
+                  "triangleCount": 21084,
+                  "vertexCount": 10596,
+                  "signedVolume": 1242.1874999999495
+                }
+              }
+            ],
+            "warnings": []
+          },
+          "threeMfBytes": 1389708,
+          "slice": {
+            "exitCode": 0,
+            "signal": null,
+            "error": null,
+            "wallSec": 3,
+            "stderrWarnings": false,
+            "stdoutHasErrorOrWarning": true,
+            "stderrExcerpt": null,
+            "stdoutExcerpt": "sentry_init returned: 0\r\nsentry_init succeeded, init_success set to true\r\nStarting Sentry session and setting flags...\r\n[2026-12-30 16:04:45.504607] [0x00005990] [trace]   Initializing StaticPrintConfigs\r\n[2026-12-30 16:04:46.107192] [0x00005990] [error]   Slic3r::GUI::PartPlate::calc_exclude_triangles:Unable to create exclude triangles\r\n\r\n[2026-12-30 16:04:46.255672] [0x00003ee0] [error]   Reversing even wall line causes it to be printed CCW instead of CW!",
+            "gcodePath": "C:\\Users\\GiLsEk_\\AppData\\Local\\Temp\\pf_bench_3mf\\out_steel_anchor_rec_cmyw\\plate_1.gcode",
+            "sliced": {
+              "slicerVersion": "generated by Snapmaker Orca 2.4.3 on 2026-12-30 at 16:04:46",
+              "totalLayers": 20,
+              "maxZMm": 2,
+              "estimatedTimeRaw": "28m 25s",
+              "estimatedTimeSec": 1705,
+              "totalFilamentG": 1.68,
+              "perToolheadG": [
+                0.09,
+                0.15,
+                0.17,
+                1.27
+              ],
+              "totalToolChanges": 19,
+              "perToolheadToolChanges": [
+                2,
+                5,
+                7,
+                5
+              ],
+              "toolChangesInOpticalCap": 18,
+              "toolChangesOutsideOpticalCap": 1
+            }
+          }
+        },
+        {
+          "id": "steel_anchor",
+          "name": "Steel Sword (Anchor)",
+          "label": "steel_anchor_forced_cmyg",
+          "note": "forced representative cmyg",
+          "bundleId": "cmyg",
+          "pitchMm": 0.625,
+          "mesh": {
+            "widthMm": 80,
+            "heightMm": 120,
+            "totalDepthMm": 2,
+            "opticalLayers": 5,
+            "triangles": 67986
+          },
+          "manifold": {
+            "verifyMeshResult": {
+              "ok": true,
+              "results": [
+                {
+                  "toolhead": 0,
+                  "name": "T1_Cyan_34267",
+                  "ok": true,
+                  "errors": [],
+                  "boundaryEdges": 0,
+                  "nonManifoldEdges": 0,
+                  "directionErrors": 0,
+                  "degenerateTriangles": 0,
+                  "tJunctions": 0,
+                  "edgeCount": 26319,
+                  "triangleCount": 17546,
+                  "vertexCount": 9089,
+                  "signedVolume": 66.28906250000092
+                },
+                {
+                  "toolhead": 1,
+                  "name": "T2_Magenta_34268",
+                  "ok": true,
+                  "errors": [],
+                  "boundaryEdges": 0,
+                  "nonManifoldEdges": 0,
+                  "directionErrors": 0,
+                  "degenerateTriangles": 0,
+                  "tJunctions": 0,
+                  "edgeCount": 18345,
+                  "triangleCount": 12230,
+                  "vertexCount": 6289,
+                  "signedVolume": 52.460937499998906
+                },
+                {
+                  "toolhead": 2,
+                  "name": "T3_Yellow_34269",
+                  "ok": true,
+                  "errors": [],
+                  "boundaryEdges": 0,
+                  "nonManifoldEdges": 0,
+                  "directionErrors": 0,
+                  "degenerateTriangles": 0,
+                  "tJunctions": 0,
+                  "edgeCount": 22314,
+                  "triangleCount": 14876,
+                  "vertexCount": 7648,
+                  "signedVolume": 73.4374999999972
+                },
+                {
+                  "toolhead": 3,
+                  "name": "T4_Gray_34265",
+                  "ok": true,
+                  "errors": [],
+                  "boundaryEdges": 0,
+                  "nonManifoldEdges": 0,
+                  "directionErrors": 0,
+                  "degenerateTriangles": 0,
+                  "tJunctions": 0,
+                  "edgeCount": 35001,
+                  "triangleCount": 23334,
+                  "vertexCount": 11505,
+                  "signedVolume": 1329.6874999999602
+                }
+              ],
+              "totalBoundaryEdges": 0,
+              "totalNonManifoldEdges": 0,
+              "totalTriangles": 67986
+            },
+            "perToolhead": [
+              {
+                "toolhead": 0,
+                "name": "T1_Cyan_34267",
+                "triangles": 17546,
+                "manifold": {
+                  "ok": true,
+                  "errors": [],
+                  "boundaryEdges": 0,
+                  "nonManifoldEdges": 0,
+                  "directionErrors": 0,
+                  "degenerateTriangles": 0,
+                  "tJunctions": 0,
+                  "edgeCount": 26319,
+                  "triangleCount": 17546,
+                  "vertexCount": 9089,
+                  "signedVolume": 66.28906250000092
+                }
+              },
+              {
+                "toolhead": 1,
+                "name": "T2_Magenta_34268",
+                "triangles": 12230,
+                "manifold": {
+                  "ok": true,
+                  "errors": [],
+                  "boundaryEdges": 0,
+                  "nonManifoldEdges": 0,
+                  "directionErrors": 0,
+                  "degenerateTriangles": 0,
+                  "tJunctions": 0,
+                  "edgeCount": 18345,
+                  "triangleCount": 12230,
+                  "vertexCount": 6289,
+                  "signedVolume": 52.460937499998906
+                }
+              },
+              {
+                "toolhead": 2,
+                "name": "T3_Yellow_34269",
+                "triangles": 14876,
+                "manifold": {
+                  "ok": true,
+                  "errors": [],
+                  "boundaryEdges": 0,
+                  "nonManifoldEdges": 0,
+                  "directionErrors": 0,
+                  "degenerateTriangles": 0,
+                  "tJunctions": 0,
+                  "edgeCount": 22314,
+                  "triangleCount": 14876,
+                  "vertexCount": 7648,
+                  "signedVolume": 73.4374999999972
+                }
+              },
+              {
+                "toolhead": 3,
+                "name": "T4_Gray_34265",
+                "triangles": 23334,
+                "manifold": {
+                  "ok": true,
+                  "errors": [],
+                  "boundaryEdges": 0,
+                  "nonManifoldEdges": 0,
+                  "directionErrors": 0,
+                  "degenerateTriangles": 0,
+                  "tJunctions": 0,
+                  "edgeCount": 35001,
+                  "triangleCount": 23334,
+                  "vertexCount": 11505,
+                  "signedVolume": 1329.6874999999602
+                }
+              }
+            ],
+            "warnings": []
+          },
+          "threeMfBytes": 1030000,
+          "slice": {
+            "exitCode": 0,
+            "signal": null,
+            "error": null,
+            "wallSec": 1.8,
+            "stderrWarnings": false,
+            "stdoutHasErrorOrWarning": true,
+            "stderrExcerpt": null,
+            "stdoutExcerpt": "sentry_init returned: 0\r\nsentry_init succeeded, init_success set to true\r\nStarting Sentry session and setting flags...\r\n[2026-12-30 16:04:49.361760] [0x00010970] [trace]   Initializing StaticPrintConfigs\r\n[2026-12-30 16:04:49.564132] [0x00010970] [error]   Slic3r::GUI::PartPlate::calc_exclude_triangles:Unable to create exclude triangles",
+            "gcodePath": "C:\\Users\\GiLsEk_\\AppData\\Local\\Temp\\pf_bench_3mf\\out_steel_anchor_forced_cmyg\\plate_1.gcode",
+            "sliced": {
+              "slicerVersion": "generated by Snapmaker Orca 2.4.3 on 2026-12-30 at 16:04:49",
+              "totalLayers": 20,
+              "maxZMm": 2,
+              "estimatedTimeRaw": "28m 6s",
+              "estimatedTimeSec": 1686,
+              "totalFilamentG": 1.69,
+              "perToolheadG": [
+                0.08,
+                0.07,
+                0.15,
+                1.39
+              ],
+              "totalToolChanges": 17,
+              "perToolheadToolChanges": [
+                2,
+                3,
+                8,
+                4
+              ],
+              "toolChangesInOpticalCap": 17,
+              "toolChangesOutsideOpticalCap": 0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "e01_five_elements",
+      "name": "Five-Element Blade",
+      "code": "E01",
+      "width": 128,
+      "height": 192,
+      "pitchMm": 0.625,
+      "bundles": {
+        "solid4": {
+          "meanDeltaE00": 29.990125857701422,
+          "meanDeltaE2000": 29.990125857701422,
+          "p95DeltaE00": 47.953466312901355,
+          "p95DeltaE2000": 47.953466312901355,
+          "maxDeltaE2000": 59.132583714375265,
+          "uniqueColors": 4,
+          "uniquePaletteEntries": null,
+          "opaquePixels": 2286
+        },
+        "cmyw": {
+          "meanDeltaE00": 12.764454983733728,
+          "meanDeltaE2000": 12.764454983733728,
+          "p95DeltaE00": 21.33148460714981,
+          "p95DeltaE2000": 21.33148460714981,
+          "maxDeltaE2000": 22.023028120942755,
+          "uniqueColors": 30,
+          "uniquePaletteEntries": 30,
+          "opaquePixels": 2286
+        },
+        "cmyg": {
+          "meanDeltaE00": 15.256576050981804,
+          "meanDeltaE2000": 15.256576050981804,
+          "p95DeltaE00": 23.3323841586852,
+          "p95DeltaE2000": 23.3323841586852,
+          "maxDeltaE2000": 36.38533429598175,
+          "uniqueColors": 31,
+          "uniquePaletteEntries": 31,
+          "opaquePixels": 2286
+        }
+      },
+      "recommendedBundle": "cmyw",
+      "neutralDrift": {
+        "cmyw": {
+          "lowChromaPixels": 55,
+          "meanPredChroma": 1.078,
+          "maxPredChroma": 1.078,
+          "maxPredA": -0.018,
+          "minPredA": -0.018,
+          "magentaOver15": 0,
+          "limeUnderMinus15": 0
+        },
+        "cmyg": {
+          "lowChromaPixels": 55,
+          "meanPredChroma": 0.808,
+          "maxPredChroma": 0.808,
+          "maxPredA": 0.762,
+          "minPredA": 0.762,
+          "magentaOver15": 0,
+          "limeUnderMinus15": 0
+        }
+      },
+      "slices": [
+        {
+          "id": "e01_five_elements",
+          "name": "Five-Element Blade",
+          "label": "e01_five_elements_rec_cmyw",
+          "note": "recommended",
+          "bundleId": "cmyw",
+          "pitchMm": 0.625,
+          "mesh": {
+            "widthMm": 80,
+            "heightMm": 120,
+            "totalDepthMm": 2,
+            "opticalLayers": 5,
+            "triangles": 129250
+          },
+          "manifold": {
+            "verifyMeshResult": {
+              "ok": true,
+              "results": [
+                {
+                  "toolhead": 0,
+                  "name": "T1_Cyan_34267",
+                  "ok": true,
+                  "errors": [],
+                  "boundaryEdges": 0,
+                  "nonManifoldEdges": 0,
+                  "directionErrors": 0,
+                  "degenerateTriangles": 0,
+                  "tJunctions": 0,
+                  "edgeCount": 30081,
+                  "triangleCount": 20054,
+                  "vertexCount": 10845,
+                  "signedVolume": 61.835937500005244
+                },
+                {
+                  "toolhead": 1,
+                  "name": "T2_Magenta_34268",
+                  "ok": true,
+                  "errors": [],
+                  "boundaryEdges": 0,
+                  "nonManifoldEdges": 0,
+                  "directionErrors": 0,
+                  "degenerateTriangles": 0,
+                  "tJunctions": 0,
+                  "edgeCount": 73173,
+                  "triangleCount": 48782,
+                  "vertexCount": 25181,
+                  "signedVolume": 193.47656250003197
+                },
+                {
+                  "toolhead": 2,
+                  "name": "T3_Yellow_34269",
+                  "ok": true,
+                  "errors": [],
+                  "boundaryEdges": 0,
+                  "nonManifoldEdges": 0,
+                  "directionErrors": 0,
+                  "degenerateTriangles": 0,
+                  "tJunctions": 0,
+                  "edgeCount": 51213,
+                  "triangleCount": 34142,
+                  "vertexCount": 17731,
+                  "signedVolume": 115.3906250000028
+                },
+                {
+                  "toolhead": 3,
+                  "name": "T4_White_34266",
+                  "ok": true,
+                  "errors": [],
+                  "boundaryEdges": 0,
+                  "nonManifoldEdges": 0,
+                  "directionErrors": 0,
+                  "degenerateTriangles": 0,
+                  "tJunctions": 0,
+                  "edgeCount": 39408,
+                  "triangleCount": 26272,
+                  "vertexCount": 13276,
+                  "signedVolume": 1415.2343749998327
+                }
+              ],
+              "totalBoundaryEdges": 0,
+              "totalNonManifoldEdges": 0,
+              "totalTriangles": 129250
+            },
+            "perToolhead": [
+              {
+                "toolhead": 0,
+                "name": "T1_Cyan_34267",
+                "triangles": 20054,
+                "manifold": {
+                  "ok": true,
+                  "errors": [],
+                  "boundaryEdges": 0,
+                  "nonManifoldEdges": 0,
+                  "directionErrors": 0,
+                  "degenerateTriangles": 0,
+                  "tJunctions": 0,
+                  "edgeCount": 30081,
+                  "triangleCount": 20054,
+                  "vertexCount": 10845,
+                  "signedVolume": 61.835937500005244
+                }
+              },
+              {
+                "toolhead": 1,
+                "name": "T2_Magenta_34268",
+                "triangles": 48782,
+                "manifold": {
+                  "ok": true,
+                  "errors": [],
+                  "boundaryEdges": 0,
+                  "nonManifoldEdges": 0,
+                  "directionErrors": 0,
+                  "degenerateTriangles": 0,
+                  "tJunctions": 0,
+                  "edgeCount": 73173,
+                  "triangleCount": 48782,
+                  "vertexCount": 25181,
+                  "signedVolume": 193.47656250003197
+                }
+              },
+              {
+                "toolhead": 2,
+                "name": "T3_Yellow_34269",
+                "triangles": 34142,
+                "manifold": {
+                  "ok": true,
+                  "errors": [],
+                  "boundaryEdges": 0,
+                  "nonManifoldEdges": 0,
+                  "directionErrors": 0,
+                  "degenerateTriangles": 0,
+                  "tJunctions": 0,
+                  "edgeCount": 51213,
+                  "triangleCount": 34142,
+                  "vertexCount": 17731,
+                  "signedVolume": 115.3906250000028
+                }
+              },
+              {
+                "toolhead": 3,
+                "name": "T4_White_34266",
+                "triangles": 26272,
+                "manifold": {
+                  "ok": true,
+                  "errors": [],
+                  "boundaryEdges": 0,
+                  "nonManifoldEdges": 0,
+                  "directionErrors": 0,
+                  "degenerateTriangles": 0,
+                  "tJunctions": 0,
+                  "edgeCount": 39408,
+                  "triangleCount": 26272,
+                  "vertexCount": 13276,
+                  "signedVolume": 1415.2343749998327
+                }
+              }
+            ],
+            "warnings": []
+          },
+          "threeMfBytes": 1941757,
+          "slice": {
+            "exitCode": 0,
+            "signal": null,
+            "error": null,
+            "wallSec": 3.3,
+            "stderrWarnings": false,
+            "stdoutHasErrorOrWarning": true,
+            "stderrExcerpt": null,
+            "stdoutExcerpt": "sentry_init returned: 0\r\nsentry_init succeeded, init_success set to true\r\nStarting Sentry session and setting flags...\r\n[2026-12-30 16:04:52.998715] [0x00004814] [trace]   Initializing StaticPrintConfigs\r\n[2026-12-30 16:04:53.432508] [0x00004814] [error]   Slic3r::GUI::PartPlate::calc_exclude_triangles:Unable to create exclude triangles",
+            "gcodePath": "C:\\Users\\GiLsEk_\\AppData\\Local\\Temp\\pf_bench_3mf\\out_e01_five_elements_rec_cmyw\\plate_1.gcode",
+            "sliced": {
+              "slicerVersion": "generated by Snapmaker Orca 2.4.3 on 2026-12-30 at 16:04:54",
+              "totalLayers": 20,
+              "maxZMm": 2,
+              "estimatedTimeRaw": "47m 55s",
+              "estimatedTimeSec": 2875,
+              "totalFilamentG": 1.99,
+              "perToolheadG": [
+                0.13,
+                0.22,
+                0.13,
+                1.51
+              ],
+              "totalToolChanges": 19,
+              "perToolheadToolChanges": [
+                6,
+                5,
+                4,
+                4
+              ],
+              "toolChangesInOpticalCap": 19,
+              "toolChangesOutsideOpticalCap": 0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "e02_fire",
+      "name": "Flame Blade",
+      "code": "E02",
+      "width": 128,
+      "height": 192,
+      "pitchMm": 0.625,
+      "bundles": {
+        "solid4": {
+          "meanDeltaE00": 29.156115144054926,
+          "meanDeltaE2000": 29.156115144054926,
+          "p95DeltaE00": 43.30752909554383,
+          "p95DeltaE2000": 43.30752909554383,
+          "maxDeltaE2000": 68.16820326108892,
+          "uniqueColors": 4,
+          "uniquePaletteEntries": null,
+          "opaquePixels": 3002
+        },
+        "cmyw": {
+          "meanDeltaE00": 11.63513329399532,
+          "meanDeltaE2000": 11.63513329399532,
+          "p95DeltaE00": 22.845552717957936,
+          "p95DeltaE2000": 22.845552717957936,
+          "maxDeltaE2000": 26.123728255465345,
+          "uniqueColors": 23,
+          "uniquePaletteEntries": 23,
+          "opaquePixels": 3002
+        },
+        "cmyg": {
+          "meanDeltaE00": 15.520971638249675,
+          "meanDeltaE2000": 15.520971638249675,
+          "p95DeltaE00": 24.2144126887944,
+          "p95DeltaE2000": 24.2144126887944,
+          "maxDeltaE2000": 27.443148589722533,
+          "uniqueColors": 20,
+          "uniquePaletteEntries": 20,
+          "opaquePixels": 3002
+        }
+      },
+      "recommendedBundle": "cmyw",
+      "neutralDrift": {
+        "cmyw": {
+          "lowChromaPixels": 39,
+          "meanPredChroma": 5.781,
+          "maxPredChroma": 6.629,
+          "maxPredA": 5.423,
+          "minPredA": 5.07,
+          "magentaOver15": 0,
+          "limeUnderMinus15": 0
+        },
+        "cmyg": {
+          "lowChromaPixels": 39,
+          "meanPredChroma": 7.686,
+          "maxPredChroma": 8.137,
+          "maxPredA": -1.006,
+          "minPredA": -1.252,
+          "magentaOver15": 0,
+          "limeUnderMinus15": 0
+        }
+      },
+      "slices": [
+        {
+          "id": "e02_fire",
+          "name": "Flame Blade",
+          "label": "e02_fire_rec_cmyw",
+          "note": "recommended",
+          "bundleId": "cmyw",
+          "pitchMm": 0.625,
+          "mesh": {
+            "widthMm": 80,
+            "heightMm": 120,
+            "totalDepthMm": 2,
+            "opticalLayers": 5,
+            "triangles": 169256
+          },
+          "manifold": {
+            "verifyMeshResult": {
+              "ok": true,
+              "results": [
+                {
+                  "toolhead": 0,
+                  "name": "T1_Cyan_34267",
+                  "ok": true,
+                  "errors": [],
+                  "boundaryEdges": 0,
+                  "nonManifoldEdges": 0,
+                  "directionErrors": 0,
+                  "degenerateTriangles": 0,
+                  "tJunctions": 0,
+                  "edgeCount": 19257,
+                  "triangleCount": 12838,
+                  "vertexCount": 7075,
+                  "signedVolume": 38.24218750000032
+                },
+                {
+                  "toolhead": 1,
+                  "name": "T2_Magenta_34268",
+                  "ok": true,
+                  "errors": [],
+                  "boundaryEdges": 0,
+                  "nonManifoldEdges": 0,
+                  "directionErrors": 0,
+                  "degenerateTriangles": 0,
+                  "tJunctions": 0,
+                  "edgeCount": 92484,
+                  "triangleCount": 61656,
+                  "vertexCount": 31332,
+                  "signedVolume": 235.85937500003763
+                },
+                {
+                  "toolhead": 2,
+                  "name": "T3_Yellow_34269",
+                  "ok": true,
+                  "errors": [],
+                  "boundaryEdges": 0,
+                  "nonManifoldEdges": 0,
+                  "directionErrors": 0,
+                  "degenerateTriangles": 0,
+                  "tJunctions": 0,
+                  "edgeCount": 93603,
+                  "triangleCount": 62402,
+                  "vertexCount": 31765,
+                  "signedVolume": 235.03906249998155
+                },
+                {
+                  "toolhead": 3,
+                  "name": "T4_White_34266",
+                  "ok": true,
+                  "errors": [],
+                  "boundaryEdges": 0,
+                  "nonManifoldEdges": 0,
+                  "directionErrors": 0,
+                  "degenerateTriangles": 0,
+                  "tJunctions": 0,
+                  "edgeCount": 48540,
+                  "triangleCount": 32360,
+                  "vertexCount": 16388,
+                  "signedVolume": 1836.1718749997565
+                }
+              ],
+              "totalBoundaryEdges": 0,
+              "totalNonManifoldEdges": 0,
+              "totalTriangles": 169256
+            },
+            "perToolhead": [
+              {
+                "toolhead": 0,
+                "name": "T1_Cyan_34267",
+                "triangles": 12838,
+                "manifold": {
+                  "ok": true,
+                  "errors": [],
+                  "boundaryEdges": 0,
+                  "nonManifoldEdges": 0,
+                  "directionErrors": 0,
+                  "degenerateTriangles": 0,
+                  "tJunctions": 0,
+                  "edgeCount": 19257,
+                  "triangleCount": 12838,
+                  "vertexCount": 7075,
+                  "signedVolume": 38.24218750000032
+                }
+              },
+              {
+                "toolhead": 1,
+                "name": "T2_Magenta_34268",
+                "triangles": 61656,
+                "manifold": {
+                  "ok": true,
+                  "errors": [],
+                  "boundaryEdges": 0,
+                  "nonManifoldEdges": 0,
+                  "directionErrors": 0,
+                  "degenerateTriangles": 0,
+                  "tJunctions": 0,
+                  "edgeCount": 92484,
+                  "triangleCount": 61656,
+                  "vertexCount": 31332,
+                  "signedVolume": 235.85937500003763
+                }
+              },
+              {
+                "toolhead": 2,
+                "name": "T3_Yellow_34269",
+                "triangles": 62402,
+                "manifold": {
+                  "ok": true,
+                  "errors": [],
+                  "boundaryEdges": 0,
+                  "nonManifoldEdges": 0,
+                  "directionErrors": 0,
+                  "degenerateTriangles": 0,
+                  "tJunctions": 0,
+                  "edgeCount": 93603,
+                  "triangleCount": 62402,
+                  "vertexCount": 31765,
+                  "signedVolume": 235.03906249998155
+                }
+              },
+              {
+                "toolhead": 3,
+                "name": "T4_White_34266",
+                "triangles": 32360,
+                "manifold": {
+                  "ok": true,
+                  "errors": [],
+                  "boundaryEdges": 0,
+                  "nonManifoldEdges": 0,
+                  "directionErrors": 0,
+                  "degenerateTriangles": 0,
+                  "tJunctions": 0,
+                  "edgeCount": 48540,
+                  "triangleCount": 32360,
+                  "vertexCount": 16388,
+                  "signedVolume": 1836.1718749997565
+                }
+              }
+            ],
+            "warnings": []
+          },
+          "threeMfBytes": 2556158,
+          "slice": {
+            "exitCode": 0,
+            "signal": null,
+            "error": null,
+            "wallSec": 3.3,
+            "stderrWarnings": false,
+            "stdoutHasErrorOrWarning": true,
+            "stderrExcerpt": null,
+            "stdoutExcerpt": "sentry_init returned: 0\r\nsentry_init succeeded, init_success set to true\r\nStarting Sentry session and setting flags...\r\n[2026-12-30 16:04:58.789388] [0x00008bfc] [trace]   Initializing StaticPrintConfigs\r\n[2026-12-30 16:04:59.288634] [0x00008bfc] [error]   Slic3r::GUI::PartPlate::calc_exclude_triangles:Unable to create exclude triangles",
+            "gcodePath": "C:\\Users\\GiLsEk_\\AppData\\Local\\Temp\\pf_bench_3mf\\out_e02_fire_rec_cmyw\\plate_1.gcode",
+            "sliced": {
+              "slicerVersion": "generated by Snapmaker Orca 2.4.3 on 2026-12-30 at 16:05:00",
+              "totalLayers": 20,
+              "maxZMm": 2,
+              "estimatedTimeRaw": "1h 0m 23s",
+              "estimatedTimeSec": 3623,
+              "totalFilamentG": 2.5,
+              "perToolheadG": [
+                0.04,
+                0.34,
+                0.29,
+                1.83
+              ],
+              "totalToolChanges": 18,
+              "perToolheadToolChanges": [
+                2,
+                7,
+                5,
+                4
+              ],
+              "toolChangesInOpticalCap": 17,
+              "toolChangesOutsideOpticalCap": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "e03_water",
+      "name": "Tide Blade",
+      "code": "E03",
+      "width": 128,
+      "height": 192,
+      "pitchMm": 0.625,
+      "bundles": {
+        "solid4": {
+          "meanDeltaE00": 34.71145850128122,
+          "meanDeltaE2000": 34.71145850128122,
+          "p95DeltaE00": 74.35266077064561,
+          "p95DeltaE2000": 74.35266077064561,
+          "maxDeltaE2000": 74.35266077064561,
+          "uniqueColors": 4,
+          "uniquePaletteEntries": null,
+          "opaquePixels": 2905
+        },
+        "cmyw": {
+          "meanDeltaE00": 10.282490612093836,
+          "meanDeltaE2000": 10.282490612093836,
+          "p95DeltaE00": 19.667485868196284,
+          "p95DeltaE2000": 19.667485868196284,
+          "maxDeltaE2000": 23.476432191431183,
+          "uniqueColors": 16,
+          "uniquePaletteEntries": 16,
+          "opaquePixels": 2905
+        },
+        "cmyg": {
+          "meanDeltaE00": 12.848888253737746,
+          "meanDeltaE2000": 12.848888253737746,
+          "p95DeltaE00": 25.983697547157185,
+          "p95DeltaE2000": 25.983697547157185,
+          "maxDeltaE2000": 25.983697547157185,
+          "uniqueColors": 14,
+          "uniquePaletteEntries": 14,
+          "opaquePixels": 2905
+        }
+      },
+      "recommendedBundle": "cmyw",
+      "neutralDrift": {
+        "cmyw": {
+          "lowChromaPixels": 431,
+          "meanPredChroma": 1.078,
+          "maxPredChroma": 1.078,
+          "maxPredA": -0.018,
+          "minPredA": -0.018,
+          "magentaOver15": 0,
+          "limeUnderMinus15": 0
+        },
+        "cmyg": {
+          "lowChromaPixels": 431,
+          "meanPredChroma": 6.758,
+          "maxPredChroma": 6.758,
+          "maxPredA": -0.589,
+          "minPredA": -0.589,
+          "magentaOver15": 0,
+          "limeUnderMinus15": 0
+        }
+      },
+      "slices": [
+        {
+          "id": "e03_water",
+          "name": "Tide Blade",
+          "label": "e03_water_rec_cmyw",
+          "note": "recommended",
+          "bundleId": "cmyw",
+          "pitchMm": 0.625,
+          "mesh": {
+            "widthMm": 80,
+            "heightMm": 120,
+            "totalDepthMm": 2,
+            "opticalLayers": 5,
+            "triangles": 142704
+          },
+          "manifold": {
+            "verifyMeshResult": {
+              "ok": true,
+              "results": [
+                {
+                  "toolhead": 0,
+                  "name": "T1_Cyan_34267",
+                  "ok": true,
+                  "errors": [],
+                  "boundaryEdges": 0,
+                  "nonManifoldEdges": 0,
+                  "directionErrors": 0,
+                  "degenerateTriangles": 0,
+                  "tJunctions": 0,
+                  "edgeCount": 55539,
+                  "triangleCount": 37026,
+                  "vertexCount": 19373,
+                  "signedVolume": 126.71874999998892
+                },
+                {
+                  "toolhead": 1,
+                  "name": "T2_Magenta_34268",
+                  "ok": true,
+                  "errors": [],
+                  "boundaryEdges": 0,
+                  "nonManifoldEdges": 0,
+                  "directionErrors": 0,
+                  "degenerateTriangles": 0,
+                  "tJunctions": 0,
+                  "edgeCount": 66675,
+                  "triangleCount": 44450,
+                  "vertexCount": 23011,
+                  "signedVolume": 159.14062500003106
+                },
+                {
+                  "toolhead": 2,
+                  "name": "T3_Yellow_34269",
+                  "ok": true,
+                  "errors": [],
+                  "boundaryEdges": 0,
+                  "nonManifoldEdges": 0,
+                  "directionErrors": 0,
+                  "degenerateTriangles": 0,
+                  "tJunctions": 0,
+                  "edgeCount": 40251,
+                  "triangleCount": 26834,
+                  "vertexCount": 14171,
+                  "signedVolume": 103.82812499998842
+                },
+                {
+                  "toolhead": 3,
+                  "name": "T4_White_34266",
+                  "ok": true,
+                  "errors": [],
+                  "boundaryEdges": 0,
+                  "nonManifoldEdges": 0,
+                  "directionErrors": 0,
+                  "degenerateTriangles": 0,
+                  "tJunctions": 0,
+                  "edgeCount": 51591,
+                  "triangleCount": 34394,
+                  "vertexCount": 17293,
+                  "signedVolume": 1879.843749999766
+                }
+              ],
+              "totalBoundaryEdges": 0,
+              "totalNonManifoldEdges": 0,
+              "totalTriangles": 142704
+            },
+            "perToolhead": [
+              {
+                "toolhead": 0,
+                "name": "T1_Cyan_34267",
+                "triangles": 37026,
+                "manifold": {
+                  "ok": true,
+                  "errors": [],
+                  "boundaryEdges": 0,
+                  "nonManifoldEdges": 0,
+                  "directionErrors": 0,
+                  "degenerateTriangles": 0,
+                  "tJunctions": 0,
+                  "edgeCount": 55539,
+                  "triangleCount": 37026,
+                  "vertexCount": 19373,
+                  "signedVolume": 126.71874999998892
+                }
+              },
+              {
+                "toolhead": 1,
+                "name": "T2_Magenta_34268",
+                "triangles": 44450,
+                "manifold": {
+                  "ok": true,
+                  "errors": [],
+                  "boundaryEdges": 0,
+                  "nonManifoldEdges": 0,
+                  "directionErrors": 0,
+                  "degenerateTriangles": 0,
+                  "tJunctions": 0,
+                  "edgeCount": 66675,
+                  "triangleCount": 44450,
+                  "vertexCount": 23011,
+                  "signedVolume": 159.14062500003106
+                }
+              },
+              {
+                "toolhead": 2,
+                "name": "T3_Yellow_34269",
+                "triangles": 26834,
+                "manifold": {
+                  "ok": true,
+                  "errors": [],
+                  "boundaryEdges": 0,
+                  "nonManifoldEdges": 0,
+                  "directionErrors": 0,
+                  "degenerateTriangles": 0,
+                  "tJunctions": 0,
+                  "edgeCount": 40251,
+                  "triangleCount": 26834,
+                  "vertexCount": 14171,
+                  "signedVolume": 103.82812499998842
+                }
+              },
+              {
+                "toolhead": 3,
+                "name": "T4_White_34266",
+                "triangles": 34394,
+                "manifold": {
+                  "ok": true,
+                  "errors": [],
+                  "boundaryEdges": 0,
+                  "nonManifoldEdges": 0,
+                  "directionErrors": 0,
+                  "degenerateTriangles": 0,
+                  "tJunctions": 0,
+                  "edgeCount": 51591,
+                  "triangleCount": 34394,
+                  "vertexCount": 17293,
+                  "signedVolume": 1879.843749999766
+                }
+              }
+            ],
+            "warnings": []
+          },
+          "threeMfBytes": 2145708,
+          "slice": {
+            "exitCode": 0,
+            "signal": null,
+            "error": null,
+            "wallSec": 2.9,
+            "stderrWarnings": false,
+            "stdoutHasErrorOrWarning": true,
+            "stderrExcerpt": null,
+            "stdoutExcerpt": "sentry_init returned: 0\r\nsentry_init succeeded, init_success set to true\r\nStarting Sentry session and setting flags...\r\n[2026-12-30 16:05:04.412862] [0x0000e534] [trace]   Initializing StaticPrintConfigs\r\n[2026-12-30 16:05:04.856954] [0x0000e534] [error]   Slic3r::GUI::PartPlate::calc_exclude_triangles:Unable to create exclude triangles",
+            "gcodePath": "C:\\Users\\GiLsEk_\\AppData\\Local\\Temp\\pf_bench_3mf\\out_e03_water_rec_cmyw\\plate_1.gcode",
+            "sliced": {
+              "slicerVersion": "generated by Snapmaker Orca 2.4.3 on 2026-12-30 at 16:05:05",
+              "totalLayers": 20,
+              "maxZMm": 2,
+              "estimatedTimeRaw": "49m 16s",
+              "estimatedTimeSec": 2956,
+              "totalFilamentG": 2.46,
+              "perToolheadG": [
+                0.15,
+                0.19,
+                0.18,
+                1.95
+              ],
+              "totalToolChanges": 19,
+              "perToolheadToolChanges": [
+                3,
+                4,
+                8,
+                4
+              ],
+              "toolChangesInOpticalCap": 19,
+              "toolChangesOutsideOpticalCap": 0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "e04_wind",
+      "name": "Gale Blade",
+      "code": "E04",
+      "width": 128,
+      "height": 192,
+      "pitchMm": 0.625,
+      "bundles": {
+        "solid4": {
+          "meanDeltaE00": 34.339170891616625,
+          "meanDeltaE2000": 34.339170891616625,
+          "p95DeltaE00": 70.19405229197136,
+          "p95DeltaE2000": 70.19405229197136,
+          "maxDeltaE2000": 70.19405229197136,
+          "uniqueColors": 4,
+          "uniquePaletteEntries": null,
+          "opaquePixels": 2762
+        },
+        "cmyw": {
+          "meanDeltaE00": 11.626165866894162,
+          "meanDeltaE2000": 11.626165866894162,
+          "p95DeltaE00": 24.58003818918779,
+          "p95DeltaE2000": 24.58003818918779,
+          "maxDeltaE2000": 25.712240622565965,
+          "uniqueColors": 22,
+          "uniquePaletteEntries": 22,
+          "opaquePixels": 2762
+        },
+        "cmyg": {
+          "meanDeltaE00": 15.36596418482548,
+          "meanDeltaE2000": 15.36596418482548,
+          "p95DeltaE00": 32.544447639212166,
+          "p95DeltaE2000": 32.544447639212166,
+          "maxDeltaE2000": 32.544447639212166,
+          "uniqueColors": 26,
+          "uniquePaletteEntries": 26,
+          "opaquePixels": 2762
+        }
+      },
+      "recommendedBundle": "cmyw",
+      "neutralDrift": {
+        "cmyw": {
+          "lowChromaPixels": 686,
+          "meanPredChroma": 2.306,
+          "maxPredChroma": 5.656,
+          "maxPredA": 5.07,
+          "minPredA": -0.018,
+          "magentaOver15": 0,
+          "limeUnderMinus15": 0
+        },
+        "cmyg": {
+          "lowChromaPixels": 686,
+          "meanPredChroma": 4.46,
+          "maxPredChroma": 6.758,
+          "maxPredA": 2.387,
+          "minPredA": -0.589,
+          "magentaOver15": 0,
+          "limeUnderMinus15": 0
+        }
+      },
+      "slices": [
+        {
+          "id": "e04_wind",
+          "name": "Gale Blade",
+          "label": "e04_wind_rec_cmyw",
+          "note": "recommended",
+          "bundleId": "cmyw",
+          "pitchMm": 0.625,
+          "mesh": {
+            "widthMm": 80,
+            "heightMm": 120,
+            "totalDepthMm": 2,
+            "opticalLayers": 5,
+            "triangles": 160560
+          },
+          "manifold": {
+            "verifyMeshResult": {
+              "ok": true,
+              "results": [
+                {
+                  "toolhead": 0,
+                  "name": "T1_Cyan_34267",
+                  "ok": true,
+                  "errors": [],
+                  "boundaryEdges": 0,
+                  "nonManifoldEdges": 0,
+                  "directionErrors": 0,
+                  "degenerateTriangles": 0,
+                  "tJunctions": 0,
+                  "edgeCount": 41829,
+                  "triangleCount": 27886,
+                  "vertexCount": 15167,
+                  "signedVolume": 84.33593749999588
+                },
+                {
+                  "toolhead": 1,
+                  "name": "T2_Magenta_34268",
+                  "ok": true,
+                  "errors": [],
+                  "boundaryEdges": 0,
+                  "nonManifoldEdges": 0,
+                  "directionErrors": 0,
+                  "degenerateTriangles": 0,
+                  "tJunctions": 0,
+                  "edgeCount": 75735,
+                  "triangleCount": 50490,
+                  "vertexCount": 26423,
+                  "signedVolume": 152.9687500000215
+                },
+                {
+                  "toolhead": 2,
+                  "name": "T3_Yellow_34269",
+                  "ok": true,
+                  "errors": [],
+                  "boundaryEdges": 0,
+                  "nonManifoldEdges": 0,
+                  "directionErrors": 0,
+                  "degenerateTriangles": 0,
+                  "tJunctions": 0,
+                  "edgeCount": 64725,
+                  "triangleCount": 43150,
+                  "vertexCount": 22765,
+                  "signedVolume": 125.93749999998455
+                },
+                {
+                  "toolhead": 3,
+                  "name": "T4_White_34266",
+                  "ok": true,
+                  "errors": [],
+                  "boundaryEdges": 0,
+                  "nonManifoldEdges": 0,
+                  "directionErrors": 0,
+                  "degenerateTriangles": 0,
+                  "tJunctions": 0,
+                  "edgeCount": 58551,
+                  "triangleCount": 39034,
+                  "vertexCount": 19605,
+                  "signedVolume": 1794.5703124998279
+                }
+              ],
+              "totalBoundaryEdges": 0,
+              "totalNonManifoldEdges": 0,
+              "totalTriangles": 160560
+            },
+            "perToolhead": [
+              {
+                "toolhead": 0,
+                "name": "T1_Cyan_34267",
+                "triangles": 27886,
+                "manifold": {
+                  "ok": true,
+                  "errors": [],
+                  "boundaryEdges": 0,
+                  "nonManifoldEdges": 0,
+                  "directionErrors": 0,
+                  "degenerateTriangles": 0,
+                  "tJunctions": 0,
+                  "edgeCount": 41829,
+                  "triangleCount": 27886,
+                  "vertexCount": 15167,
+                  "signedVolume": 84.33593749999588
+                }
+              },
+              {
+                "toolhead": 1,
+                "name": "T2_Magenta_34268",
+                "triangles": 50490,
+                "manifold": {
+                  "ok": true,
+                  "errors": [],
+                  "boundaryEdges": 0,
+                  "nonManifoldEdges": 0,
+                  "directionErrors": 0,
+                  "degenerateTriangles": 0,
+                  "tJunctions": 0,
+                  "edgeCount": 75735,
+                  "triangleCount": 50490,
+                  "vertexCount": 26423,
+                  "signedVolume": 152.9687500000215
+                }
+              },
+              {
+                "toolhead": 2,
+                "name": "T3_Yellow_34269",
+                "triangles": 43150,
+                "manifold": {
+                  "ok": true,
+                  "errors": [],
+                  "boundaryEdges": 0,
+                  "nonManifoldEdges": 0,
+                  "directionErrors": 0,
+                  "degenerateTriangles": 0,
+                  "tJunctions": 0,
+                  "edgeCount": 64725,
+                  "triangleCount": 43150,
+                  "vertexCount": 22765,
+                  "signedVolume": 125.93749999998455
+                }
+              },
+              {
+                "toolhead": 3,
+                "name": "T4_White_34266",
+                "triangles": 39034,
+                "manifold": {
+                  "ok": true,
+                  "errors": [],
+                  "boundaryEdges": 0,
+                  "nonManifoldEdges": 0,
+                  "directionErrors": 0,
+                  "degenerateTriangles": 0,
+                  "tJunctions": 0,
+                  "edgeCount": 58551,
+                  "triangleCount": 39034,
+                  "vertexCount": 19605,
+                  "signedVolume": 1794.5703124998279
+                }
+              }
+            ],
+            "warnings": []
+          },
+          "threeMfBytes": 2414242,
+          "slice": {
+            "exitCode": 0,
+            "signal": null,
+            "error": null,
+            "wallSec": 3.8,
+            "stderrWarnings": false,
+            "stdoutHasErrorOrWarning": true,
+            "stderrExcerpt": null,
+            "stdoutExcerpt": "sentry_init returned: 0\r\nsentry_init succeeded, init_success set to true\r\nStarting Sentry session and setting flags...\r\n[2026-12-30 16:05:09.645601] [0x0000fdb8] [trace]   Initializing StaticPrintConfigs\r\n[2026-12-30 16:05:10.159954] [0x0000fdb8] [error]   Slic3r::GUI::PartPlate::calc_exclude_triangles:Unable to create exclude triangles",
+            "gcodePath": "C:\\Users\\GiLsEk_\\AppData\\Local\\Temp\\pf_bench_3mf\\out_e04_wind_rec_cmyw\\plate_1.gcode",
+            "sliced": {
+              "slicerVersion": "generated by Snapmaker Orca 2.4.3 on 2026-12-30 at 16:05:11",
+              "totalLayers": 20,
+              "maxZMm": 2,
+              "estimatedTimeRaw": "1h 4m 47s",
+              "estimatedTimeSec": 3887,
+              "totalFilamentG": 2.34,
+              "perToolheadG": [
+                0.15,
+                0.17,
+                0.14,
+                1.89
+              ],
+              "totalToolChanges": 20,
+              "perToolheadToolChanges": [
+                6,
+                5,
+                4,
+                5
+              ],
+              "toolChangesInOpticalCap": 19,
+              "toolChangesOutsideOpticalCap": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "e05_earth",
+      "name": "Terra Blade",
+      "code": "E05",
+      "width": 128,
+      "height": 192,
+      "pitchMm": 0.625,
+      "bundles": {
+        "solid4": {
+          "meanDeltaE00": 38.760493203339635,
+          "meanDeltaE2000": 38.760493203339635,
+          "p95DeltaE00": 49.76883121985473,
+          "p95DeltaE2000": 49.76883121985473,
+          "maxDeltaE2000": 72.4923879237682,
+          "uniqueColors": 4,
+          "uniquePaletteEntries": null,
+          "opaquePixels": 4326
+        },
+        "cmyw": {
+          "meanDeltaE00": 14.245219528900709,
+          "meanDeltaE2000": 14.245219528900709,
+          "p95DeltaE00": 25.61719115278378,
+          "p95DeltaE2000": 25.61719115278378,
+          "maxDeltaE2000": 25.76864905126209,
+          "uniqueColors": 24,
+          "uniquePaletteEntries": 24,
+          "opaquePixels": 4326
+        },
+        "cmyg": {
+          "meanDeltaE00": 14.152186302843281,
+          "meanDeltaE2000": 14.152186302843281,
+          "p95DeltaE00": 28.150433331319054,
+          "p95DeltaE2000": 28.150433331319054,
+          "maxDeltaE2000": 28.150433331319054,
+          "uniqueColors": 22,
+          "uniquePaletteEntries": 22,
+          "opaquePixels": 4326
+        }
+      },
+      "recommendedBundle": "cmyg",
+      "neutralDrift": {
+        "cmyw": {
+          "lowChromaPixels": 83,
+          "meanPredChroma": 3.56,
+          "maxPredChroma": 5.656,
+          "maxPredA": 5.07,
+          "minPredA": -0.018,
+          "magentaOver15": 0,
+          "limeUnderMinus15": 0
+        },
+        "cmyg": {
+          "lowChromaPixels": 83,
+          "meanPredChroma": 4.831,
+          "maxPredChroma": 6.758,
+          "maxPredA": 2.387,
+          "minPredA": -0.589,
+          "magentaOver15": 0,
+          "limeUnderMinus15": 0
+        }
+      },
+      "slices": [
+        {
+          "id": "e05_earth",
+          "name": "Terra Blade",
+          "label": "e05_earth_rec_cmyg",
+          "note": "recommended",
+          "bundleId": "cmyg",
+          "pitchMm": 0.625,
+          "mesh": {
+            "widthMm": 80,
+            "heightMm": 120,
+            "totalDepthMm": 2,
+            "opticalLayers": 5,
+            "triangles": 223266
+          },
+          "manifold": {
+            "verifyMeshResult": {
+              "ok": true,
+              "results": [
+                {
+                  "toolhead": 0,
+                  "name": "T1_Cyan_34267",
+                  "ok": true,
+                  "errors": [],
+                  "boundaryEdges": 0,
+                  "nonManifoldEdges": 0,
+                  "directionErrors": 0,
+                  "degenerateTriangles": 0,
+                  "tJunctions": 0,
+                  "edgeCount": 53448,
+                  "triangleCount": 35632,
+                  "vertexCount": 18728,
+                  "signedVolume": 108.6718749999771
+                },
+                {
+                  "toolhead": 1,
+                  "name": "T2_Magenta_34268",
+                  "ok": true,
+                  "errors": [],
+                  "boundaryEdges": 0,
+                  "nonManifoldEdges": 0,
+                  "directionErrors": 0,
+                  "degenerateTriangles": 0,
+                  "tJunctions": 0,
+                  "edgeCount": 122688,
+                  "triangleCount": 81792,
+                  "vertexCount": 41538,
+                  "signedVolume": 342.1484374998882
+                },
+                {
+                  "toolhead": 2,
+                  "name": "T3_Yellow_34269",
+                  "ok": true,
+                  "errors": [],
+                  "boundaryEdges": 0,
+                  "nonManifoldEdges": 0,
+                  "directionErrors": 0,
+                  "degenerateTriangles": 0,
+                  "tJunctions": 0,
+                  "edgeCount": 102177,
+                  "triangleCount": 68118,
+                  "vertexCount": 34329,
+                  "signedVolume": 294.02343749999375
+                },
+                {
+                  "toolhead": 3,
+                  "name": "T4_Gray_34265",
+                  "ok": true,
+                  "errors": [],
+                  "boundaryEdges": 0,
+                  "nonManifoldEdges": 0,
+                  "directionErrors": 0,
+                  "degenerateTriangles": 0,
+                  "tJunctions": 0,
+                  "edgeCount": 56586,
+                  "triangleCount": 37724,
+                  "vertexCount": 19060,
+                  "signedVolume": 2634.8437500004097
+                }
+              ],
+              "totalBoundaryEdges": 0,
+              "totalNonManifoldEdges": 0,
+              "totalTriangles": 223266
+            },
+            "perToolhead": [
+              {
+                "toolhead": 0,
+                "name": "T1_Cyan_34267",
+                "triangles": 35632,
+                "manifold": {
+                  "ok": true,
+                  "errors": [],
+                  "boundaryEdges": 0,
+                  "nonManifoldEdges": 0,
+                  "directionErrors": 0,
+                  "degenerateTriangles": 0,
+                  "tJunctions": 0,
+                  "edgeCount": 53448,
+                  "triangleCount": 35632,
+                  "vertexCount": 18728,
+                  "signedVolume": 108.6718749999771
+                }
+              },
+              {
+                "toolhead": 1,
+                "name": "T2_Magenta_34268",
+                "triangles": 81792,
+                "manifold": {
+                  "ok": true,
+                  "errors": [],
+                  "boundaryEdges": 0,
+                  "nonManifoldEdges": 0,
+                  "directionErrors": 0,
+                  "degenerateTriangles": 0,
+                  "tJunctions": 0,
+                  "edgeCount": 122688,
+                  "triangleCount": 81792,
+                  "vertexCount": 41538,
+                  "signedVolume": 342.1484374998882
+                }
+              },
+              {
+                "toolhead": 2,
+                "name": "T3_Yellow_34269",
+                "triangles": 68118,
+                "manifold": {
+                  "ok": true,
+                  "errors": [],
+                  "boundaryEdges": 0,
+                  "nonManifoldEdges": 0,
+                  "directionErrors": 0,
+                  "degenerateTriangles": 0,
+                  "tJunctions": 0,
+                  "edgeCount": 102177,
+                  "triangleCount": 68118,
+                  "vertexCount": 34329,
+                  "signedVolume": 294.02343749999375
+                }
+              },
+              {
+                "toolhead": 3,
+                "name": "T4_Gray_34265",
+                "triangles": 37724,
+                "manifold": {
+                  "ok": true,
+                  "errors": [],
+                  "boundaryEdges": 0,
+                  "nonManifoldEdges": 0,
+                  "directionErrors": 0,
+                  "degenerateTriangles": 0,
+                  "tJunctions": 0,
+                  "edgeCount": 56586,
+                  "triangleCount": 37724,
+                  "vertexCount": 19060,
+                  "signedVolume": 2634.8437500004097
+                }
+              }
+            ],
+            "warnings": []
+          },
+          "threeMfBytes": 3368076,
+          "slice": {
+            "exitCode": 0,
+            "signal": null,
+            "error": null,
+            "wallSec": 4.3,
+            "stderrWarnings": false,
+            "stdoutHasErrorOrWarning": true,
+            "stderrExcerpt": null,
+            "stdoutExcerpt": "sentry_init returned: 0\r\nsentry_init succeeded, init_success set to true\r\nStarting Sentry session and setting flags...\r\n[2026-12-30 16:05:16.990809] [0x0000321c] [trace]   Initializing StaticPrintConfigs\r\n[2026-12-30 16:05:17.617486] [0x0000321c] [error]   Slic3r::GUI::PartPlate::calc_exclude_triangles:Unable to create exclude triangles",
+            "gcodePath": "C:\\Users\\GiLsEk_\\AppData\\Local\\Temp\\pf_bench_3mf\\out_e05_earth_rec_cmyg\\plate_1.gcode",
+            "sliced": {
+              "slicerVersion": "generated by Snapmaker Orca 2.4.3 on 2026-12-30 at 16:05:18",
+              "totalLayers": 20,
+              "maxZMm": 2,
+              "estimatedTimeRaw": "1h 11m 19s",
+              "estimatedTimeSec": 4279,
+              "totalFilamentG": 3.41,
+              "perToolheadG": [
+                0.13,
+                0.42,
+                0.37,
+                2.49
+              ],
+              "totalToolChanges": 18,
+              "perToolheadToolChanges": [
+                2,
+                4,
+                3,
+                9
+              ],
+              "toolChangesInOpticalCap": 17,
+              "toolChangesOutsideOpticalCap": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "e06_lightning",
+      "name": "Storm Blade",
+      "code": "E06",
+      "width": 128,
+      "height": 192,
+      "pitchMm": 0.625,
+      "bundles": {
+        "solid4": {
+          "meanDeltaE00": 33.01373883913447,
+          "meanDeltaE2000": 33.01373883913447,
+          "p95DeltaE00": 64.84615091077254,
+          "p95DeltaE2000": 64.84615091077254,
+          "maxDeltaE2000": 69.54648110216668,
+          "uniqueColors": 4,
+          "uniquePaletteEntries": null,
+          "opaquePixels": 2498
+        },
+        "cmyw": {
+          "meanDeltaE00": 11.471627929611742,
+          "meanDeltaE2000": 11.471627929611742,
+          "p95DeltaE00": 20.236710879359894,
+          "p95DeltaE2000": 20.236710879359894,
+          "maxDeltaE2000": 26.03331045217432,
+          "uniqueColors": 22,
+          "uniquePaletteEntries": 22,
+          "opaquePixels": 2498
+        },
+        "cmyg": {
+          "meanDeltaE00": 15.422777740428963,
+          "meanDeltaE2000": 15.422777740428963,
+          "p95DeltaE00": 24.413535568346557,
+          "p95DeltaE2000": 24.413535568346557,
+          "maxDeltaE2000": 27.745229471213158,
+          "uniqueColors": 23,
+          "uniquePaletteEntries": 23,
+          "opaquePixels": 2498
+        }
+      },
+      "recommendedBundle": "cmyw",
+      "neutralDrift": {
+        "cmyw": {
+          "lowChromaPixels": 474,
+          "meanPredChroma": 1.802,
+          "maxPredChroma": 5.656,
+          "maxPredA": 5.07,
+          "minPredA": -0.018,
+          "magentaOver15": 0,
+          "limeUnderMinus15": 0
+        },
+        "cmyg": {
+          "lowChromaPixels": 474,
+          "meanPredChroma": 6.196,
+          "maxPredChroma": 6.758,
+          "maxPredA": 2.387,
+          "minPredA": -0.589,
+          "magentaOver15": 0,
+          "limeUnderMinus15": 0
+        }
+      },
+      "slices": [
+        {
+          "id": "e06_lightning",
+          "name": "Storm Blade",
+          "label": "e06_lightning_rec_cmyw",
+          "note": "recommended",
+          "bundleId": "cmyw",
+          "pitchMm": 0.625,
+          "mesh": {
+            "widthMm": 80,
+            "heightMm": 120,
+            "totalDepthMm": 2,
+            "opticalLayers": 5,
+            "triangles": 133322
+          },
+          "manifold": {
+            "verifyMeshResult": {
+              "ok": true,
+              "results": [
+                {
+                  "toolhead": 0,
+                  "name": "T1_Cyan_34267",
+                  "ok": true,
+                  "errors": [],
+                  "boundaryEdges": 0,
+                  "nonManifoldEdges": 0,
+                  "directionErrors": 0,
+                  "degenerateTriangles": 0,
+                  "tJunctions": 0,
+                  "edgeCount": 37863,
+                  "triangleCount": 25242,
+                  "vertexCount": 13453,
+                  "signedVolume": 86.75781249999018
+                },
+                {
+                  "toolhead": 1,
+                  "name": "T2_Magenta_34268",
+                  "ok": true,
+                  "errors": [],
+                  "boundaryEdges": 0,
+                  "nonManifoldEdges": 0,
+                  "directionErrors": 0,
+                  "degenerateTriangles": 0,
+                  "tJunctions": 0,
+                  "edgeCount": 66150,
+                  "triangleCount": 44100,
+                  "vertexCount": 22830,
+                  "signedVolume": 159.6484375000213
+                },
+                {
+                  "toolhead": 2,
+                  "name": "T3_Yellow_34269",
+                  "ok": true,
+                  "errors": [],
+                  "boundaryEdges": 0,
+                  "nonManifoldEdges": 0,
+                  "directionErrors": 0,
+                  "degenerateTriangles": 0,
+                  "tJunctions": 0,
+                  "edgeCount": 48147,
+                  "triangleCount": 32098,
+                  "vertexCount": 16611,
+                  "signedVolume": 102.3437499999863
+                },
+                {
+                  "toolhead": 3,
+                  "name": "T4_White_34266",
+                  "ok": true,
+                  "errors": [],
+                  "boundaryEdges": 0,
+                  "nonManifoldEdges": 0,
+                  "directionErrors": 0,
+                  "degenerateTriangles": 0,
+                  "tJunctions": 0,
+                  "edgeCount": 47823,
+                  "triangleCount": 31882,
+                  "vertexCount": 16149,
+                  "signedVolume": 1602.8124999998608
+                }
+              ],
+              "totalBoundaryEdges": 0,
+              "totalNonManifoldEdges": 0,
+              "totalTriangles": 133322
+            },
+            "perToolhead": [
+              {
+                "toolhead": 0,
+                "name": "T1_Cyan_34267",
+                "triangles": 25242,
+                "manifold": {
+                  "ok": true,
+                  "errors": [],
+                  "boundaryEdges": 0,
+                  "nonManifoldEdges": 0,
+                  "directionErrors": 0,
+                  "degenerateTriangles": 0,
+                  "tJunctions": 0,
+                  "edgeCount": 37863,
+                  "triangleCount": 25242,
+                  "vertexCount": 13453,
+                  "signedVolume": 86.75781249999018
+                }
+              },
+              {
+                "toolhead": 1,
+                "name": "T2_Magenta_34268",
+                "triangles": 44100,
+                "manifold": {
+                  "ok": true,
+                  "errors": [],
+                  "boundaryEdges": 0,
+                  "nonManifoldEdges": 0,
+                  "directionErrors": 0,
+                  "degenerateTriangles": 0,
+                  "tJunctions": 0,
+                  "edgeCount": 66150,
+                  "triangleCount": 44100,
+                  "vertexCount": 22830,
+                  "signedVolume": 159.6484375000213
+                }
+              },
+              {
+                "toolhead": 2,
+                "name": "T3_Yellow_34269",
+                "triangles": 32098,
+                "manifold": {
+                  "ok": true,
+                  "errors": [],
+                  "boundaryEdges": 0,
+                  "nonManifoldEdges": 0,
+                  "directionErrors": 0,
+                  "degenerateTriangles": 0,
+                  "tJunctions": 0,
+                  "edgeCount": 48147,
+                  "triangleCount": 32098,
+                  "vertexCount": 16611,
+                  "signedVolume": 102.3437499999863
+                }
+              },
+              {
+                "toolhead": 3,
+                "name": "T4_White_34266",
+                "triangles": 31882,
+                "manifold": {
+                  "ok": true,
+                  "errors": [],
+                  "boundaryEdges": 0,
+                  "nonManifoldEdges": 0,
+                  "directionErrors": 0,
+                  "degenerateTriangles": 0,
+                  "tJunctions": 0,
+                  "edgeCount": 47823,
+                  "triangleCount": 31882,
+                  "vertexCount": 16149,
+                  "signedVolume": 1602.8124999998608
+                }
+              }
+            ],
+            "warnings": []
+          },
+          "threeMfBytes": 2000179,
+          "slice": {
+            "exitCode": 0,
+            "signal": null,
+            "error": null,
+            "wallSec": 3.2,
+            "stderrWarnings": false,
+            "stdoutHasErrorOrWarning": true,
+            "stderrExcerpt": null,
+            "stdoutExcerpt": "sentry_init returned: 0\r\nsentry_init succeeded, init_success set to true\r\nStarting Sentry session and setting flags...\r\n[2026-12-30 16:05:22.964292] [0x00012804] [trace]   Initializing StaticPrintConfigs\r\n[2026-12-30 16:05:23.343123] [0x00012804] [error]   Slic3r::GUI::PartPlate::calc_exclude_triangles:Unable to create exclude triangles",
+            "gcodePath": "C:\\Users\\GiLsEk_\\AppData\\Local\\Temp\\pf_bench_3mf\\out_e06_lightning_rec_cmyw\\plate_1.gcode",
+            "sliced": {
+              "slicerVersion": "generated by Snapmaker Orca 2.4.3 on 2026-12-30 at 16:05:23",
+              "totalLayers": 20,
+              "maxZMm": 2,
+              "estimatedTimeRaw": "51m 27s",
+              "estimatedTimeSec": 3087,
+              "totalFilamentG": 2.12,
+              "perToolheadG": [
+                0.16,
+                0.19,
+                0.12,
+                1.65
+              ],
+              "totalToolChanges": 20,
+              "perToolheadToolChanges": [
+                6,
+                5,
+                4,
+                5
+              ],
+              "toolChangesInOpticalCap": 19,
+              "toolChangesOutsideOpticalCap": 1
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "calibrationTile": {
+    "bundleId": "cmyw",
+    "patches": 64,
+    "grid": {
+      "cols": 8,
+      "rows": 8,
+      "patchCells": 6,
+      "gapPx": 1,
+      "marginPx": 2,
+      "widthPx": 59,
+      "heightPx": 59
+    },
+    "widthMm": 59,
+    "heightMm": 59,
+    "pitchMm": 1,
+    "verification": {
+      "ok": true,
+      "results": [
+        {
+          "toolhead": 0,
+          "name": "T1_Cyan_34267",
+          "ok": true,
+          "errors": [],
+          "boundaryEdges": 0,
+          "nonManifoldEdges": 0,
+          "directionErrors": 0,
+          "degenerateTriangles": 0,
+          "tJunctions": 0,
+          "edgeCount": 16338,
+          "triangleCount": 10892,
+          "vertexCount": 5544,
+          "signedVolume": 287.89999999998224
+        },
+        {
+          "toolhead": 1,
+          "name": "T2_Magenta_34268",
+          "ok": true,
+          "errors": [],
+          "boundaryEdges": 0,
+          "nonManifoldEdges": 0,
+          "directionErrors": 0,
+          "degenerateTriangles": 0,
+          "tJunctions": 0,
+          "edgeCount": 15840,
+          "triangleCount": 10560,
+          "vertexCount": 5372,
+          "signedVolume": 295.1999999999896
+        },
+        {
+          "toolhead": 2,
+          "name": "T3_Yellow_34269",
+          "ok": true,
+          "errors": [],
+          "boundaryEdges": 0,
+          "nonManifoldEdges": 0,
+          "directionErrors": 0,
+          "degenerateTriangles": 0,
+          "tJunctions": 0,
+          "edgeCount": 15120,
+          "triangleCount": 10080,
+          "vertexCount": 5128,
+          "signedVolume": 280.7999999999837
+        },
+        {
+          "toolhead": 3,
+          "name": "T4_White_34266",
+          "ok": true,
+          "errors": [],
+          "boundaryEdges": 0,
+          "nonManifoldEdges": 0,
+          "directionErrors": 0,
+          "degenerateTriangles": 0,
+          "tJunctions": 0,
+          "edgeCount": 31386,
+          "triangleCount": 20924,
+          "vertexCount": 10614,
+          "signedVolume": 3742.1000000003314
+        }
+      ],
+      "totalBoundaryEdges": 0,
+      "totalNonManifoldEdges": 0,
+      "totalTriangles": 52456
+    },
+    "manifold": {
+      "verifyMeshResult": {
+        "ok": true,
+        "results": [
+          {
+            "toolhead": 0,
+            "name": "T1_Cyan_34267",
+            "ok": true,
+            "errors": [],
+            "boundaryEdges": 0,
+            "nonManifoldEdges": 0,
+            "directionErrors": 0,
+            "degenerateTriangles": 0,
+            "tJunctions": 0,
+            "edgeCount": 16338,
+            "triangleCount": 10892,
+            "vertexCount": 5544,
+            "signedVolume": 287.89999999998224
+          },
+          {
+            "toolhead": 1,
+            "name": "T2_Magenta_34268",
+            "ok": true,
+            "errors": [],
+            "boundaryEdges": 0,
+            "nonManifoldEdges": 0,
+            "directionErrors": 0,
+            "degenerateTriangles": 0,
+            "tJunctions": 0,
+            "edgeCount": 15840,
+            "triangleCount": 10560,
+            "vertexCount": 5372,
+            "signedVolume": 295.1999999999896
+          },
+          {
+            "toolhead": 2,
+            "name": "T3_Yellow_34269",
+            "ok": true,
+            "errors": [],
+            "boundaryEdges": 0,
+            "nonManifoldEdges": 0,
+            "directionErrors": 0,
+            "degenerateTriangles": 0,
+            "tJunctions": 0,
+            "edgeCount": 15120,
+            "triangleCount": 10080,
+            "vertexCount": 5128,
+            "signedVolume": 280.7999999999837
+          },
+          {
+            "toolhead": 3,
+            "name": "T4_White_34266",
+            "ok": true,
+            "errors": [],
+            "boundaryEdges": 0,
+            "nonManifoldEdges": 0,
+            "directionErrors": 0,
+            "degenerateTriangles": 0,
+            "tJunctions": 0,
+            "edgeCount": 31386,
+            "triangleCount": 20924,
+            "vertexCount": 10614,
+            "signedVolume": 3742.1000000003314
+          }
+        ],
+        "totalBoundaryEdges": 0,
+        "totalNonManifoldEdges": 0,
+        "totalTriangles": 52456
+      },
+      "perToolhead": [
+        {
+          "toolhead": 0,
+          "name": "T1_Cyan_34267",
+          "triangles": 10892,
+          "manifold": {
+            "ok": true,
+            "errors": [],
+            "boundaryEdges": 0,
+            "nonManifoldEdges": 0,
+            "directionErrors": 0,
+            "degenerateTriangles": 0,
+            "tJunctions": 0,
+            "edgeCount": 16338,
+            "triangleCount": 10892,
+            "vertexCount": 5544,
+            "signedVolume": 287.89999999998224
+          }
+        },
+        {
+          "toolhead": 1,
+          "name": "T2_Magenta_34268",
+          "triangles": 10560,
+          "manifold": {
+            "ok": true,
+            "errors": [],
+            "boundaryEdges": 0,
+            "nonManifoldEdges": 0,
+            "directionErrors": 0,
+            "degenerateTriangles": 0,
+            "tJunctions": 0,
+            "edgeCount": 15840,
+            "triangleCount": 10560,
+            "vertexCount": 5372,
+            "signedVolume": 295.1999999999896
+          }
+        },
+        {
+          "toolhead": 2,
+          "name": "T3_Yellow_34269",
+          "triangles": 10080,
+          "manifold": {
+            "ok": true,
+            "errors": [],
+            "boundaryEdges": 0,
+            "nonManifoldEdges": 0,
+            "directionErrors": 0,
+            "degenerateTriangles": 0,
+            "tJunctions": 0,
+            "edgeCount": 15120,
+            "triangleCount": 10080,
+            "vertexCount": 5128,
+            "signedVolume": 280.7999999999837
+          }
+        },
+        {
+          "toolhead": 3,
+          "name": "T4_White_34266",
+          "triangles": 20924,
+          "manifold": {
+            "ok": true,
+            "errors": [],
+            "boundaryEdges": 0,
+            "nonManifoldEdges": 0,
+            "directionErrors": 0,
+            "degenerateTriangles": 0,
+            "tJunctions": 0,
+            "edgeCount": 31386,
+            "triangleCount": 20924,
+            "vertexCount": 10614,
+            "signedVolume": 3742.1000000003314
+          }
+        }
+      ],
+      "warnings": []
+    },
+    "threeMfBytes": 802847,
+    "slice": {
+      "exitCode": 0,
+      "signal": null,
+      "error": null,
+      "wallSec": 1.6,
+      "stderrWarnings": false,
+      "stdoutHasErrorOrWarning": true,
+      "stderrExcerpt": null,
+      "stdoutExcerpt": "sentry_init returned: 0\r\nsentry_init succeeded, init_success set to true\r\nStarting Sentry session and setting flags...\r\n[2026-12-30 16:05:26.733565] [0x00012140] [trace]   Initializing StaticPrintConfigs\r\n[2026-12-30 16:05:26.932789] [0x00012140] [error]   Slic3r::GUI::PartPlate::calc_exclude_triangles:Unable to create exclude triangles",
+      "gcodePath": "C:\\Users\\GiLsEk_\\AppData\\Local\\Temp\\pf_bench_3mf\\out_calibration_cmyw_64patch\\plate_1.gcode",
+      "sliced": {
+        "slicerVersion": "generated by Snapmaker Orca 2.4.3 on 2026-12-30 at 16:05:27",
+        "totalLayers": 20,
+        "maxZMm": 2,
+        "estimatedTimeRaw": "1h 6m 29s",
+        "estimatedTimeSec": 3989,
+        "totalFilamentG": 5.2,
+        "perToolheadG": [
+          0.36,
+          0.41,
+          0.3,
+          4.13
+        ],
+        "totalToolChanges": 20,
+        "perToolheadToolChanges": [
+          3,
+          6,
+          5,
+          6
+        ],
+        "toolChangesInOpticalCap": 19,
+        "toolChangesOutsideOpticalCap": 1
+      }
+    }
+  },
+  "errors": []
+}
