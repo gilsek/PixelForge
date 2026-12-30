@@ -7,7 +7,7 @@ Live demo: <https://gilsek.github.io/PixelForge/>
 PixelForge is a client-side Sprite-to-3MF compiler for the Snapmaker U1. Drop in a pixel-art
 sprite (or a high-resolution illustration, which it dot-pixelizes first), and it solves the
 artwork into a physical multilayer Kubelka-Munk optical stack printed with the U1's four
-SnapSwap toolheads, then meshes and exports a manifold-verified Snapmaker Orca 3MF. Default v2.2 flagship is **Stock U1 Z-Split 5-Color CMYKW (1x M600, No LED, 0 USD hardware mod)**: layer L1 prints Matte Black K on T4, a single M600 pause at 0.10mm swaps ONLY T4 to Official Full Spectrum White (34266) for L2-L24. Default v2.1
+SnapSwap toolheads, then meshes and exports a manifold-verified Snapmaker Orca 3MF. Default v2.2 flagship is **Stock U1 Z-Split 5-Color CMYKW (1x M600, No LED, 0 USD hardware mod)**: layer L1 prints Matte Black K on T4, a single M600 pause before Layer 2 (Z 0.20mm, after L1 0.10mm) swaps ONLY T4 to Official Full Spectrum White (34266) for L2-L24. Default v2.1
 is **10 optical layers (1.00mm) + 0.40mm reflector + 1.00mm backing = 2.40mm total (24 layers @
 0.10mm)**. No artwork
 ever leaves the browser; there is no build step and no runtime dependency — plain HTML, CSS and
