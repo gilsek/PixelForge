@@ -10,7 +10,7 @@ function gradientArtwork(w = 256, h = 384) {
   const rgba = new Uint8ClampedArray(w * h * 4);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const o = (y * w + x) * 4;
-    // 흰 배경 + 중앙 타원(500색+ 그라데이션)
+    // white background + central ellipse (500+ color gradient)
     const dx = (x - w / 2) / (w * 0.32), dy = (y - h / 2) / (h * 0.38);
     if (dx * dx + dy * dy <= 1) {
       rgba[o] = (x * 255) / w; rgba[o + 1] = (y * 255) / h; rgba[o + 2] = ((x + y) * 255) / (w + h);
@@ -20,13 +20,13 @@ function gradientArtwork(w = 256, h = 384) {
   return rgba;
 }
 
-test("1. MASTER_PALETTE_128 길이 128, 고유 유효 hex", () => {
+test("1. MASTER_PALETTE_128 length 128, unique valid hex", () => {
   assert.equal(MASTER_PALETTE_128.length, 128);
   assert.equal(new Set(MASTER_PALETTE_128).size, 128);
   for (const c of MASTER_PALETTE_128) assert.match(c, /^#[0-9A-F]{6}$/);
 });
 
-test("2. 고해상도 원화: 판정 true, 반투명 0, <=44색, 마스터 소속, sel-out 어둡게", () => {
+test("2. high-res artwork: detected true, semi-transparent 0, <=44 colors, master palette, dark sel-out", () => {
   const rgba = gradientArtwork();
   const det = detectNeedsPixelize(rgba, 256, 384);
   assert.equal(det.needsPixelize, true);
@@ -39,7 +39,7 @@ test("2. 고해상도 원화: 판정 true, 반투명 0, <=44색, 마스터 소�
   assert.ok(out.opaquePixels > 0);
   const pal = new Set(MASTER_PALETTE_128);
   for (const c of out.paletteUsed) assert.ok(pal.has(c), `not in master: ${c}`);
-  // sel-out: 투명 경계 픽셀 평균 밝기가 내부(경계 아닌) 픽셀보다 어둡다
+  // sel-out: transparent border pixels are darker on average than inner pixels
   const { rgba: d, width: w, height: h } = out;
   let borderSum = 0, borderN = 0, innerSum = 0, innerN = 0;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
@@ -52,14 +52,14 @@ test("2. 고해상도 원화: 판정 true, 반투명 0, <=44색, 마스터 소�
   assert.ok(borderSum / borderN < innerSum / innerN, `border=${borderSum / borderN} inner=${innerSum / innerN}`);
 });
 
-test("2b. fitCanvas128x192 프리셋", () => {
+test("2b. fitCanvas128x192 preset", () => {
   const out = pixelizeArtwork(gradientArtwork(), 256, 384, { fitCanvas128x192: true });
   assert.equal(out.width, 128); assert.equal(out.height, 192);
   assert.equal(out.semiTransparentPixels, 0);
   assert.ok(out.uniqueColors <= 44);
 });
 
-test("3a. adaptive 모드 로고", () => {
+test("3a. adaptive mode logo", () => {
   const w = 200, h = 200, rgba = new Uint8ClampedArray(w * h * 4);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const o = (y * w + x) * 4;
@@ -76,7 +76,7 @@ test("3a. adaptive 모드 로고", () => {
   assert.ok(out.paletteUsed.length >= 2);
 });
 
-test("3b. magenta 배경 제거", () => {
+test("3b. magenta background removal", () => {
   const w = 200, h = 200, rgba = new Uint8ClampedArray(w * h * 4);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const o = (y * w + x) * 4;
@@ -88,14 +88,14 @@ test("3b. magenta 배경 제거", () => {
   const out = pixelizeArtwork(rgba, w, h, { bgMode: "magenta", paletteMode: "adaptive", targetHeight: 96 });
   assert.equal(out.semiTransparentPixels, 0);
   assert.ok(out.opaquePixels > 0);
-  // 모서리는 투명이어야 한다 (크롭 후 타이트하므로 출력 모서리에 마젠타 잔여 없음 확인)
+  // corners must be transparent (tight crop: no magenta residue at output edges)
   for (const c of out.paletteUsed) {
     const r = parseInt(c.slice(1, 3), 16), g = parseInt(c.slice(3, 5), 16), b = parseInt(c.slice(5, 7), 16);
-    assert.ok(!(r > 200 && g < 80 && b > 200), `magenta 잔여 ${c}`);
+    assert.ok(!(r > 200 && g < 80 && b > 200), `magenta residue ${c}`);
   }
 });
 
-test("4. 이미 도트화된 스프라이트는 false", () => {
+test("4. already-dotted sprite is false", () => {
   const w = 64, h = 96, rgba = new Uint8ClampedArray(w * h * 4);
   const cols = [[200, 50, 50], [50, 200, 50], [50, 50, 200], [240, 220, 100]];
   for (let i = 0; i < w * h; i++) {
@@ -108,7 +108,7 @@ test("4. 이미 도트화된 스프라이트는 false", () => {
   assert.ok(det.semiTransparentRatio < 0.02);
 });
 
-test("5. raw_sample 임포트 유효성 및 크기 < 120KB", () => {
+test("5. raw_sample import validity and size < 120KB", () => {
   assert.equal(RAW_ARTWORK_SAMPLE.id, "fire_unique_raw");
   assert.equal(RAW_ARTWORK_SAMPLE.width, 384);
   assert.equal(RAW_ARTWORK_SAMPLE.height, 576);

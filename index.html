@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PixelForge — Snapmaker U1 Full Spectrum Sprite-to-3MF Compiler</title>
-<meta name="description" content="Client-side flat pixel-art to Snapmaker U1 Full Spectrum 5-layer optical 3MF compiler. MIT open source.">
+<meta name="description" content="Client-side flat pixel-art to Snapmaker U1 Full Spectrum 10-layer optical 3MF compiler. MIT open source.">
 <link rel="stylesheet" href="./styles.css">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%230d1015'/%3E%3Crect x='2' y='2' width='5' height='5' fill='%2300C3FF'/%3E%3Crect x='9' y='2' width='5' height='5' fill='%23F54399'/%3E%3Crect x='2' y='9' width='5' height='5' fill='%23FAE727'/%3E%3Crect x='9' y='9' width='5' height='5' fill='%23F5F4F2'/%3E%3C/svg%3E">
 </head>
@@ -102,7 +102,7 @@
           <select id="optOpticalLayers"><option value="5">5 (0.5mm · v2.0)</option><option value="8">8</option><option value="10" selected>10 (1.0mm · Deep)</option><option value="12">12</option></select>
         </label>
         <label>Orientation
-          <select id="optOrientation"><option value="face-down">Face-Down PEI</option><option value="face-up">Face-Up</option></select>
+          <select id="optOrientation"><option value="face-down">Face-Down PEI</option><option value="face-up">Face-Up</option></select><p class="hint" id="orientHint">Z-Split requires Face-Down PEI (Face-Up locked)</p>
         </label>
       </div>
       <label>Sword Length <output id="outSwordLength" class="mono">120mm</output>
@@ -115,6 +115,7 @@
       <label class="check"><input type="checkbox" id="optPreserveOutlines" checked> Preserve Dark Outlines</label>
       <label>Micro-Recess Shadow Groove
         <select id="optRecess"><option value="0">0 layers</option><option value="1">1 layer</option><option value="2">2 layers</option></select>
+        <span id="recessHint" class="hint recess-hint" hidden>Not needed in Z-Split (L1 prints matte Black K directly)</span>
       </label>
       <label class="check"><input type="checkbox" id="optGuard" checked> Printability Guard (≥2px + Bridging)</label>
       <label class="check"><input type="checkbox" id="optKeyring"> Keyring Loop</label>
@@ -225,13 +226,14 @@
       </div>
       <div id="printGuide" class="print-guide" hidden>
         <strong>Open the exported .3mf in Snapmaker Orca 2.4.3</strong> and load these official profiles:
+        <p class="hint">Open `.3mf` as Project → Snapmaker U1 · 0.10mm Color Mixing · 4 Full Spectrum colors · Layer 2 `M600` pause all pre-configured automatically!</p>
         <ul>
           <li>Printer: <span class="mono">Snapmaker U1 (0.4 nozzle)</span> — use the 0.2mm HQ preset below only with the 0.2mm nozzle installed.</li>
           <li>Process: <span class="mono">0.10mm Color Mixing @Snapmaker U1</span> (or <span class="mono">0.08mm High Quality</span> for the 0.2mm nozzle).</li>
           <li>Filament per toolhead: <span class="mono">Snapmaker PLA Full Spectrum @U1</span> — T1 Cyan SKU 34267 · T2 Magenta 34268 · T3 Yellow 34269 · T4 White 34266 / Gray 34265.</li>
           <li>Wall generator: <span class="mono">classic</span> (do not use Arachne here — Arachne shrinks thin optical features and can break the stack logic).</li>
           <li>Z-Split 5-Color CMYKW (flagship): <span class="mono">1. Import the 5-part 4-extruder .3mf into Snapmaker Orca 2.4.3 (T1=C, T2=M, T3=Y, T4=Matte Black K).</span></li>
-          <li><span class="mono">2. In Preview, right-click Layer 2 (z = 0.20mm start, right after L1 0.10mm) → <strong>Add Pause (M600)</strong>.</span></li>
+          <li><span class="mono">2. In Preview, right-click Layer 2 (z = 0.20mm start, right after L1 0.10mm) → <strong>Add Pause (M600)</strong>. At M600 pause: swap T4 Black -&gt; White and purge until clean white flows before resuming.</span> The exported .3mf also embeds automatic per-layer pause metadata (<span class="mono">Metadata/custom_gcode_per_layer.xml</span> with the M600 entry); on a Geometry-only import that metadata is dropped, so always confirm the pause manually with this checklist before printing.</li>
           <li><span class="mono">3. At the single pause, swap ONLY T4 from Matte Black (K) to Official Full Spectrum White (34266) — 0 hardware mods, no LED needed! (Zero-pause automation also works with Sidecar MMU / BoxTurtle · AFC-Klipper.)</span></li>
           <li>Print <strong>Face-Down on the Smooth PEI plate</strong>: the viewing side is the bottom of the built plate, so the first optical layer you see in the viewer is printed first. Flip the finished part over to view it.</li>
         </ul>

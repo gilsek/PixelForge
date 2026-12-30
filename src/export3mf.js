@@ -1,6 +1,58 @@
 // PixelForge v2 - Snapmaker U1 native .3mf exporter + binary STL.
 // Pure ES module; ZIP uses CompressionStream('deflate-raw') when available.
 
+const FILAMENT_PRESET_04 = 'Snapmaker PLA Full Spectrum @U1 0.4 nozzle';
+const FILAMENT_PRESET_02 = 'Snapmaker PLA Full Spectrum @U1 0.2 nozzle';
+const BUNDLE_COLORS = {
+  zsplit_cmykw: ['#00C3FF', '#F54399', '#FAE727', '#181A1F'],
+  cmyk_dark: ['#00C3FF', '#F54399', '#FAE727', '#181A1F'],
+  cmykdark: ['#00C3FF', '#F54399', '#FAE727', '#181A1F'],
+  cmyw: ['#00C3FF', '#F54399', '#FAE727', '#F5F4F2'],
+  backlit_cmyw: ['#00C3FF', '#F54399', '#FAE727', '#F5F4F2'],
+  cmyg: ['#00C3FF', '#F54399', '#FAE727', '#9199A4'],
+};
+
+export function filamentColorsForBundle(bundleId) {
+  const key = String(bundleId ?? 'cmyw').toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (key.includes('zsplit') || key.includes('cmykdark') || key.includes('dark')) return [...BUNDLE_COLORS.zsplit_cmykw];
+  if (key.includes('backlit')) return [...BUNDLE_COLORS.backlit_cmyw];
+  if (key.includes('cmyg') || key.includes('gray') || key.includes('grey')) return [...BUNDLE_COLORS.cmyg];
+  return [...BUNDLE_COLORS.cmyw];
+}
+
+/** Build Metadata/project_settings.config (flat Orca settings JSON) so a
+ *  standalone .3mf double-click opens preconfigured for Snapmaker U1. */
+export function buildProjectSettingsConfig(meta = {}) {
+  const bundleId = meta.bundleId ?? 'cmyw';
+  const nozzleRaw = meta.nozzleMm ?? meta.nozzle ?? (meta.processId && String(meta.processId).includes('0.2') && !String(meta.processId).includes('0.4') ? 0.2 : 0.4);
+  const is02 = Number(nozzleRaw) === 0.2;
+  const colors = filamentColorsForBundle(bundleId);
+  const filamentPreset = is02 ? FILAMENT_PRESET_02 : FILAMENT_PRESET_04;
+  const pid = is02 ? 'Snapmaker U1 (0.2 nozzle)' : 'Snapmaker U1 (0.4 nozzle)';
+  const cfg = {
+    printer_settings_id: pid,
+    print_settings_id: is02 ? '0.08mm High Quality @Snapmaker U1 (0.2 nozzle)' : '0.10mm Color Mixing @Snapmaker U1 (0.4 nozzle)',
+    filament_settings_id: [filamentPreset, filamentPreset, filamentPreset, filamentPreset],
+    filament_colour: colors,
+    extruder_colour: [...colors],
+    layer_height: is02 ? '0.08' : '0.1',
+    initial_layer_print_height: is02 ? '0.08' : '0.1',
+    bottom_shell_layers: '14',
+    sparse_infill_density: '100%',
+    enable_prime_tower: '1',
+    ooze_prevention: '0',
+    single_extruder_multi_material: '0',
+    prime_tower_width: '30',
+    bottom_color_penetration_layers: '6',
+    top_color_penetration_layers: '8',
+    compatible_printers: [pid],
+    compatible_printers_condition: '',
+    nozzle_diameter: [is02 ? '0.2' : '0.4', is02 ? '0.2' : '0.4', is02 ? '0.2' : '0.4', is02 ? '0.2' : '0.4'],
+    from: 'User',
+  };
+  return JSON.stringify(cfg);
+}
+
 const NS = 'http://schemas.microsoft.com/3dmanufacturing/core/2015/02';
 const enc = new TextEncoder();
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -150,9 +202,21 @@ export async function exportU13mf(meshResult, meta = {}) {
     const verts = meshVertices(part), tris = meshTriangles(part);
     const vx = verts.map((v) => `<vertex x="${v[0].toFixed(3)}" y="${v[1].toFixed(3)}" z="${v[2].toFixed(3)}"/>`).join('');
     const tx = tris.map((tri) => `<triangle v1="${tri[0]}" v2="${tri[1]}" v3="${tri[2]}"/>`).join('');
-    objectsXml += `<object id="${pi + 2}" type="model" name="${esc(nameOf(part, pi))}" pid="1" pindex="${pi}"><mesh><vertices>${vx}</vertices><triangles>${tx}</triangles></mesh></object>`;
+    objectsXml += `<object id="${pi + 1}" type="model" name="${esc(nameOf(part, pi))}" pid="1" pindex="${pi}"><mesh><vertices>${vx}</vertices><triangles>${tx}</triangles></mesh></object>`;
   });
-  const comps = parts.map((_, pi) => `<component objectid="${pi + 2}"/>`).join('');
+  const bedMm = Array.isArray(meta.bedMm) ? meta.bedMm : (Array.isArray(meshResult.bedMm) ? meshResult.bedMm : [270, 270]);
+  const bedCx = Number(bedMm[0]) / 2 || 135;
+  const bedCy = Number(bedMm[1]) / 2 || 135;
+  const fmtBed = (v) => (Number.isInteger(v) ? String(v) : String(+v.toFixed(3)));
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (const part of parts) for (const v of meshVertices(part)) {
+    if (v[0] < minX) minX = v[0]; if (v[0] > maxX) maxX = v[0];
+    if (v[1] < minY) minY = v[1]; if (v[1] > maxY) maxY = v[1];
+  }
+  const cx = Number.isFinite(minX) ? (minX + maxX) / 2 : 0;
+  const cy = Number.isFinite(minY) ? (minY + maxY) / 2 : 0;
+  const itemTransform = `1 0 0 0 1 0 0 0 1 ${fmtBed(bedCx - cx)} ${fmtBed(bedCy - cy)} 0`;
+  const comps = parts.map((_, pi) => `<component objectid="${pi + 1}"/>`).join('');
   const pauseMetaModel = pauseInfo ? `<metadata name="pauseInfo">${esc(JSON.stringify(pauseInfo))}</metadata>` : '';
   const model3d = `<?xml version="1.0" encoding="UTF-8"?>`
     + `<model unit="millimeter" xml:lang="en-US" xmlns="${NS}">`
@@ -160,24 +224,38 @@ export async function exportU13mf(meshResult, meta = {}) {
     + pauseMetaModel
     + `<metadata name="Title">${esc(title)}</metadata>`
     + `<resources><basematerials id="1">${baseXml}</basematerials>${objectsXml}`
-    + `<object id="1" type="model" name="${esc(title)}"><components>${comps}</components></object>`
-    + `</resources><build><item objectid="1" printable="1"/></build></model>`;
+    + `<object id="${parts.length + 1}" type="model" name="${esc(title)}"><components>${comps}</components></object>`
+    + `</resources><build><item objectid="${parts.length + 1}" printable="1" transform="${itemTransform}"/></build></model>`;
 
   const partsXml = `<?xml version="1.0" encoding="UTF-8"?><model unit="millimeter" xmlns="${NS}">`
     + `<resources>${objectsXml}</resources><build/></model>`;
 
   const partEntries = parts.map((part, pi) =>
-    `<part id="${pi + 2}" subtype="normal_part"><metadata key="name" value="${esc(nameOf(part, pi))}"/>`
+    `<part id="${pi + 1}" subtype="normal_part"><metadata key="name" value="${esc(nameOf(part, pi))}"/>`
     + `<metadata key="extruder" value="${esc(String(extruderOf(part, pi)))}"/></part>`).join('');
   const pauseMetaCfg = pauseInfo ? `<metadata key="pauseInfo" value="${esc(JSON.stringify(pauseInfo))}"/>` : '';
-  const config = `<?xml version="1.0" encoding="UTF-8"?><config><object id="1">`
+  const config = `<?xml version="1.0" encoding="UTF-8"?><config><object id="${parts.length + 1}">`
     + `<metadata key="name" value="${esc(title)}"/>${pauseMetaCfg}${partEntries}</object></config>`;
 
+  const pauseEnabled = !!(pauseInfo && pauseInfo.enabled);
+  // Orca inserts custom_gcode_per_layer BEFORE the layer whose top_z matches,
+  // so top_z must be pauseBeforeLayer * layerHeight (k=1 -> 0.20, i.e. right
+  // before Layer 2), NOT pauseZMm (k*layerHeight, before Layer 1). pauseZMm
+  // remains the physical pause-plane Z used by the 3D viewer.
+  const pauseLayerH = pauseEnabled ? Number(pauseInfo.layerHeightMm ?? 0.10) : null;
+  const pauseBeforeLayer = pauseEnabled ? Number(pauseInfo.pauseBeforeLayer ?? ((pauseInfo.pauseAfterLayer ?? 1) + 1)) : null;
+  const pauseTopZ = pauseEnabled ? +(pauseBeforeLayer * pauseLayerH).toFixed(2) : null;
+  const pauseTopZStr = pauseEnabled ? pauseTopZ.toFixed(2) : null;
+  const customGcodeXml = pauseEnabled
+    ? `<?xml version="1.0" encoding="utf-8"?>\n<custom_gcodes_per_layer><plate><plate_info id="1"/><layer top_z="${pauseTopZStr}" type="1" extruder="0" color="" extra="M600 - At M600 pause: swap T4 Black -&gt; White and purge until clean white flows before resuming" gcode="M600"/></plate></custom_gcodes_per_layer>`
+    : null;
   const contentTypes = `<?xml version="1.0" encoding="UTF-8"?>`
     + `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">`
     + `<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>`
     + `<Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/>`
-    + `<Default Extension="config" ContentType="application/xml"/></Types>`;
+    + `<Default Extension="config" ContentType="application/xml"/>`
+    + (pauseEnabled ? `<Default Extension="xml" ContentType="application/xml"/>` : ``)
+    + `</Types>`;
   const rels = `<?xml version="1.0" encoding="UTF-8"?>`
     + `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">`
     + `<Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>`;
@@ -192,6 +270,8 @@ export async function exportU13mf(meshResult, meta = {}) {
     { name: '3D/3dmodel.model', data: enc.encode(model3d) },
     { name: '3D/Objects/parts.model', data: enc.encode(partsXml) },
     { name: 'Metadata/model_settings.config', data: enc.encode(config) },
+    { name: 'Metadata/project_settings.config', data: enc.encode(buildProjectSettingsConfig({ ...meta, bundleId, nozzleMm: meta.nozzleMm ?? meshResult.nozzleMm })) },
+    ...(customGcodeXml ? [{ name: 'Metadata/custom_gcode_per_layer.xml', data: enc.encode(customGcodeXml) }] : []),
   ];
   return zipDeflate(files);
 }

@@ -11,10 +11,12 @@ import { SWORD_PRESETS } from '../src/presets.js';
 import { compareBundles, solveOpticalImage, rgbToLab, ZSPLIT_DEFAULT_KZONE_LAYERS } from '../src/optical.js';
 import { buildToolheadMeshes, verifyMeshResult, verifyManifold } from '../src/mesher.js';
 import { exportU13mf } from '../src/export3mf.js';
+import { pixelizeArtwork } from '../src/pixelize.js';
+import { RAW_ARTWORK_SAMPLE } from '../src/raw_sample.js';
 import { generateCalibrationTile } from '../src/calibration.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const ORCA_EXE = 'C:\\Program Files\\Snapmaker_Orca\\snapmaker-orca.exe';
+const ORCA_EXE = process.env.SNAPMAKER_ORCA_EXE || 'C:\\Program Files\\Snapmaker_Orca\\snapmaker-orca.exe';
 const PROF = 'C:\\Program Files\\Snapmaker_Orca\\resources\\profiles\\Snapmaker';
 const MACHINE = path.join(PROF, 'machine', 'Snapmaker U1 (0.4 nozzle).json');
 const PROCESS = path.join(PROF, 'process', '0.10mm Color Mixing @Snapmaker U1 (0.4 nozzle).json');
@@ -97,16 +99,26 @@ function parseGcode(text, opticalCapMm = 1.0) {
   else if ((m = text.match(/^;TIME:\s*(\d+)/im))) { estimatedTimeRaw = m[1]; }
   else if ((m = text.match(/estimated time[^\n=]*=\s*([^\n\r]+)/i))) estimatedTimeRaw = m[1].trim();
   if ((m = text.match(/total filament used \[g\]\s*=\s*([\d.]+)/i))) totalFilamentG = parseFloat(m[1]);
-  if ((m = text.match(/filament used \[g\]\s*=\s*([^\n\r]+)/i))) {
+  if ((m = text.match(/^;\s*filament used \[g\]\s*=\s*([^\n\r]+)/im))) {
     const nums = m[1].match(/[\d.]+/g)?.map(Number);
-    if (nums && nums.length) { perToolheadG = [0, 1, 2, 3].map(i => nums[i] ?? 0); if (totalFilamentG == null) totalFilamentG = nums.reduce((a, b) => a + b, 0); }
+    if (nums && nums.length >= 4) { perToolheadG = nums.slice(0, 4); const sum = nums.slice(0, 4).reduce((a, b) => a + b, 0); if (totalFilamentG == null) totalFilamentG = sum; else { const diff = +(totalFilamentG - sum).toFixed(3); if (diff && Math.abs(diff) <= 0.02) { const li = perToolheadG.indexOf(Math.max(...perToolheadG)); perToolheadG[li] = +(perToolheadG[li] + diff).toFixed(3); } } }
   }
   const perTool = [0, 0, 0, 0];
   let totalToolChanges = 0, inCap = 0, outsideCap = 0, curZ = 0, commentZ = null, trackMax = maxZ ? false : true;
+  const m600Insertions = [];
+  // T3 (toolhead 4) extrusion split at the first M600: proves Layer 1 (black
+  // zone) actually printed before the pause and white zone printed after.
+  let curTool = -1, t3BeforeM600Mm = 0, t3AfterM600Mm = 0, seenM600 = false;
+  const eRe = /\bE(-?\d+(?:\.\d+)?)/;
   const zRe = /\bZ(-?\d+(?:\.\d+)?)/i;
-  for (const line of lines) {
+  for (let li = 0; li < lines.length; li++) {
+    const line = lines[li];
     const t = line.trim();
-    const cm = t.match(/;\s*max_layer_z\s+([\d.]+)/i);
+    if (/^M600\b/.test(t)) { m600Insertions.push({ line: li + 1, zMm: commentZ != null ? commentZ : +curZ.toFixed(3), before: lines[Math.max(0, li - 1)]?.trim() || null, after: lines[Math.min(lines.length - 1, li + 2)]?.trim() || null }); seenM600 = true; }
+    const toolM = t.match(/^T([0-3])\b/);
+    if (toolM) curTool = +toolM[1];
+    if (curTool === 3 && /^G[01]\b/.test(t)) { const em2 = t.match(eRe); if (em2) { const d = parseFloat(em2[1]); if (d > 0) { if (seenM600) t3AfterM600Mm += d; else t3BeforeM600Mm += d; } } }
+    const cm = t.match(/;\s*max_layer_z\s+([\d.]+)/i) || t.match(/^;Z:\s*([\d.]+)/i);
     if (cm) commentZ = parseFloat(cm[1]);
     const zm = t.match(zRe);
     if (/^G1\b/.test(t) && zm) { curZ = parseFloat(zm[1]); if (trackMax) maxZ = Math.max(maxZ, curZ); }
@@ -125,6 +137,9 @@ function parseGcode(text, opticalCapMm = 1.0) {
     perToolheadG: perToolheadG ? perToolheadG.map(v => +(+v).toFixed(3)) : null,
     totalToolChanges, perToolheadToolChanges: perTool,
     toolChangesInOpticalCap: inCap, toolChangesOutsideOpticalCap: outsideCap,
+    m600Count: m600Insertions.length, m600Insertions,
+    m600ZMm: m600Insertions.length ? m600Insertions[0].zMm : null,
+    t3BeforeM600Mm: +t3BeforeM600Mm.toFixed(3), t3AfterM600Mm: +t3AfterM600Mm.toFixed(3),
   };
 }
 function findGcode(dir) {
@@ -159,10 +174,9 @@ function slice3mf(input3mf, label, opticalCapMm = 1.0) {
     wallSec, stderrWarnings: warnRe.test(stderr), stdoutHasErrorOrWarning: warnRe.test(stdout),
     stderrExcerpt: stderr.trim().slice(0, 2000) || null,
     stdoutExcerpt: stdout.trim().slice(0, 1000) || null,
-    gcodePath: null, sliced: null,
+    sliced: null,
   };
   const gc = findGcode(outDir);
-  entry.gcodePath = gc;
   if (gc) entry.sliced = parseGcode(fs.readFileSync(gc, 'utf8'), opticalCapMm);
   return entry;
 }
@@ -234,9 +248,9 @@ async function main() {
   fs.mkdirSync(TMP, { recursive: true });
   fs.mkdirSync(path.dirname(OUT_JSON), { recursive: true });
   const result = {
-    generatedAt: new Date().toISOString(), orcaExe: ORCA_EXE,
-    profiles: { machine: MACHINE, process: PROCESS, filament: FILAMENT },
-    config: { lengthMm: LENGTH_MM, processId: PROCESS_ID, opticalLayers: OPTICAL_LAYERS, faceDown: true, layerHeightMm: LAYER_H, version: 'v2.2-zsplit-cmykw', zsplitKZoneLayers: ZSPLIT_DEFAULT_KZONE_LAYERS, zsplitPause: { toolhead: 'T4', fromFilament: 'Matte Black (K)', toFilament: 'Full Spectrum White (34266)', pauseAfterLayer: ZSPLIT_DEFAULT_KZONE_LAYERS, pauseBeforeLayer: ZSPLIT_DEFAULT_KZONE_LAYERS + 1, pauseZMm: +(ZSPLIT_DEFAULT_KZONE_LAYERS * LAYER_H).toFixed(2) } },
+    generatedAt: new Date().toISOString(), orcaExe: path.basename(ORCA_EXE), orcaExeSource: process.env.SNAPMAKER_ORCA_EXE ? 'SNAPMAKER_ORCA_EXE env' : 'default install path',
+    environment: { profiles: { machine: path.basename(MACHINE), process: path.basename(PROCESS), filament: path.basename(FILAMENT) } },
+    config: { lengthMm: LENGTH_MM, processId: PROCESS_ID, opticalLayers: OPTICAL_LAYERS, faceDown: true, layerHeightMm: LAYER_H, version: 'v2.2-zsplit-cmykw', zsplitKZoneLayers: ZSPLIT_DEFAULT_KZONE_LAYERS, zsplitPause: { toolhead: 'T4', fromFilament: 'Matte Black (K)', toFilament: 'Full Spectrum White (34266)', pauseAfterLayer: ZSPLIT_DEFAULT_KZONE_LAYERS, pauseBeforeLayer: ZSPLIT_DEFAULT_KZONE_LAYERS + 1, pauseZMm: +(ZSPLIT_DEFAULT_KZONE_LAYERS * LAYER_H).toFixed(2), gcodeTopZMm: +((ZSPLIT_DEFAULT_KZONE_LAYERS + 1) * LAYER_H).toFixed(2) } },
     presets: [], calibrationTile: null, iterationComparison: {}, errors: [],
   };
   try {
@@ -272,8 +286,11 @@ async function main() {
         if (forced && forced !== cmp.recommendedBundle) {
           rec.slices.push(await buildAndSlice({ id: preset.id, name: preset.name, stackPlan: planFor(forced), bundleId: forced, pitchMm, label: `${preset.id}_forced_${forced}`, note: `forced representative ${forced}` }));
         }
-        // v2.2: every preset gets a real Snapmaker Orca zsplit_cmykw slice (1x M600, stock U1).
-        rec.slices.push(await buildAndSlice({ id: preset.id, name: preset.name, stackPlan: planFor('zsplit_cmykw'), bundleId: 'zsplit_cmykw', pitchMm, label: `${preset.id}_zsplit_zsplit_cmykw`, note: 'v2.2 Z-Split 5-Color CMYKW · 1× M600, No LED' }));
+        // v2.2: every preset gets exactly one real Snapmaker Orca zsplit_cmykw slice (1x M600, stock U1).
+        // If the recommended slice already is zsplit_cmykw, reuse it (single execution, no duplicate times).
+        if (!rec.slices.some((s) => s.bundleId === 'zsplit_cmykw')) {
+          rec.slices.push(await buildAndSlice({ id: preset.id, name: preset.name, stackPlan: planFor('zsplit_cmykw'), bundleId: 'zsplit_cmykw', pitchMm, label: `${preset.id}_zsplit_zsplit_cmykw`, note: 'v2.2 Z-Split 5-Color CMYKW · 1× M600, No LED' }));
+        }
         // v2.1 iteration comparison: shallow5 vs deep10 vs cmyk_dark vs backlit (dE + real Orca slices)
         if (preset.id === 'steel_anchor' || preset.id === 'e02_fire') {
           const iterConfigs = [
@@ -284,8 +301,14 @@ async function main() {
             { key: 'v2_2_zsplit_cmykw_trial4', label: 'Trial 4 — v2.2 Stock U1 Z-Split 5-Color CMYKW · 1× M600, No LED', bundleId: 'zsplit_cmykw', opticalLayers: 10, solved: cmp.zsplitResult, opticalCapMm: 1.0 },
           ];
           const configs = [];
+          const reuseFor = (cfg) => {
+            if (cfg.key === 'v2_2_zsplit_cmykw_trial4') return rec.slices.find((s) => s.bundleId === 'zsplit_cmykw') || null;
+            if (cfg.key === 'v2_1_deep10_cmyw') return rec.slices.find((s) => s.bundleId === 'cmyw') || null;
+            return null;
+          };
           for (const cfg of iterConfigs) {
-            const built = await buildAndSlice({
+            const reused = reuseFor(cfg);
+            const built = reused || await buildAndSlice({
               id: preset.id, name: preset.name, stackPlan: cfg.solved.stackPlan || cfg.solved,
               bundleId: cfg.bundleId, pitchMm, label: `${preset.id}_iter_${cfg.key}`, note: cfg.label,
               opticalCapMm: cfg.opticalCapMm, totalDepthMm: cfg.totalDepthMm,
@@ -321,6 +344,51 @@ async function main() {
       console.log('[done] calibration tile');
     } catch (e) {
       const msg = `calibration: ${e.stack || e.message || e}`;
+      result.errors.push(msg); console.error('[FAIL]', msg);
+    }
+    // Legacy single-nozzle baseline (measured once on the old full-through 4-color 01_steel_sword.3mf)
+    // and the raw Inferno artwork pipeline, recorded so every documented number traces to this JSON.
+    try {
+      const steel = result.presets.find((x) => x.id === 'steel_anchor');
+      const steelZ = steel?.slices.find((s) => s.bundleId === 'zsplit_cmykw');
+      const steelSec = steelZ?.slice?.sliced?.estimatedTimeSec ?? null;
+      const legacySec = 1 * 3600 + 43 * 60 + 39;
+      result.legacyBaseline = {
+        source: '01_steel_sword.3mf (legacy full-through 4-color, single-nozzle AMS)',
+        swaps: 124, printTime: '1h 43m 39s', printTimeSec: legacySec, filamentG: 3.72, meanDeltaE2000: 39.83,
+        comparedAgainst: steelZ ? { preset: 'steel_anchor', bundleId: 'zsplit_cmykw', printTimeSec: steelSec, printTimeRaw: steelZ.slice?.sliced?.estimatedTimeRaw ?? null, m600Count: steelZ.slice?.sliced?.m600Count ?? null } : null,
+        timeSavingPercent: steelSec != null ? +(((steelSec - legacySec) / legacySec) * 100).toFixed(1) : null,
+        timeSavingBasis: steelSec != null ? 'computed dynamically from current steel_anchor zsplit slice vs legacy 6219s' : 'unavailable',
+        timeSavingPercentCurrentRun: steelSec != null ? +(((steelSec - legacySec) / legacySec) * 100).toFixed(1) : null,
+      };
+    } catch (e) { result.errors.push(`legacyBaseline: ${e.stack || e.message || e}`); }
+    try {
+      const b64 = RAW_ARTWORK_SAMPLE.dataUrl.split(',')[1] || RAW_ARTWORK_SAMPLE.dataUrl;
+      const jpgPath = path.join(TMP, 'inferno_raw.jpg');
+      const pngPath = path.join(TMP, 'inferno_raw.png');
+      fs.mkdirSync(TMP, { recursive: true });
+      fs.writeFileSync(jpgPath, Buffer.from(b64, 'base64'));
+      const ps = `Add-Type -AssemblyName System.Drawing; $img = [System.Drawing.Bitmap]::FromFile('${jpgPath.replace(/'/g, "''")}'); $img.Save('${pngPath.replace(/'/g, "''")}', [System.Drawing.Imaging.ImageFormat]::Png); $img.Dispose()`;
+      const r = spawnSync('powershell.exe', ['-NoProfile', '-Command', ps], { encoding: 'utf8', timeout: 120000 });
+      if (r.status !== 0 || !fs.existsSync(pngPath)) throw new Error(`JPEG decode via System.Drawing failed: ${(r.stderr || '').trim().slice(0, 500)}`);
+      const { rgba, width, height } = decodePng(fs.readFileSync(pngPath));
+      const pix = pixelizeArtwork(rgba, width, height, {});
+      const cmp = compareBundles(pix.rgba, pix.width, pix.height, {});
+      result.infernoRaw = {
+        source: 'RAW_ARTWORK_SAMPLE -> pixelizeArtwork -> compareBundles',
+        input: { name: RAW_ARTWORK_SAMPLE.name, width, height },
+        pixelized: { width: pix.width, height: pix.height, uniqueColors: pix.uniqueColors, opaquePixels: pix.opaquePixels },
+        bundles: {
+          solid4: statsView(cmp.solid4.stats), shallow5: statsView(cmp.shallow5_cmyw.stats),
+          cmyw: statsView(cmp.cmyw.stats), cmyg: statsView(cmp.cmyg.stats),
+          cmyk_dark: statsView(cmp.cmyk_dark.stats), zsplit_cmykw: statsView(cmp.zsplit_cmykw.stats),
+          backlit_cmyw: statsView(cmp.backlit_cmyw.stats),
+        },
+        bestReflectiveBundle: cmp.bestReflectiveBundle, recommendedBundle: cmp.recommendedBundle,
+      };
+      console.log('[done] infernoRaw');
+    } catch (e) {
+      const msg = `infernoRaw: ${e.stack || e.message || e}`;
       result.errors.push(msg); console.error('[FAIL]', msg);
     }
   } finally {

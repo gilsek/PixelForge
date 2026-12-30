@@ -1,11 +1,11 @@
 // PixelForge v2 - Day-1 Snapmaker U1 calibration tile + measured-LUT parsing.
 // Pure ES module; imports the optical/mesher/exporter cores.
 
-import { buildOpticalPalette, normalizeBundleId, rgbToLab, getProcessPreset, canonicalStacks } from './optical.js';
+import { buildOpticalPalette, normalizeBundleId, rgbToLab, getProcessPreset, canonicalStacks, buildZSplitStacks } from './optical.js';
 import { buildToolheadMeshes, verifyMeshResult } from './mesher.js';
 import { exportU13mf } from './export3mf.js';
 
-function systematicStacks(N = 10, palette = null) {
+function systematicStacks(N = 10, palette = null, bundleId = null) {
   const stacks = [];
   const add = (s) => { if (s.length === N) stacks.push(s.slice()); };
   const reps = [...new Set([1, Math.ceil(N * 0.25), Math.ceil(N * 0.5), Math.ceil(N * 0.75), N])];
@@ -46,6 +46,18 @@ function systematicStacks(N = 10, palette = null) {
     if (palette && !palette.byStack.has(k)) continue;
     seen.add(k); out.push(s);
   }
+  if (bundleId === 'zsplit_cmykw') {
+    const zpool = buildZSplitStacks(N).filter((s) => s[0] !== 3 && s.includes(4) && (!palette || palette.byStack.has(s.join(','))));
+    out.length = 0; seen.clear();
+    const step = Math.max(1, Math.floor(zpool.length / 64));
+    for (let i = 0; out.length < 64 && i < zpool.length; i += step) {
+      const k = zpool[i].join(','); if (!seen.has(k)) { seen.add(k); out.push(zpool[i].slice()); }
+    }
+    for (let i = 0; out.length < 64 && i < zpool.length; i++) {
+      const k = zpool[i].join(','); if (!seen.has(k)) { seen.add(k); out.push(zpool[i].slice()); }
+    }
+    return out.slice(0, 64);
+  }
   const pool = canonicalStacks(N);
   for (let i = 0; out.length < 64 && i < pool.length; i += 37) {
     const k = pool[i].join(',');
@@ -74,7 +86,7 @@ export async function generateCalibrationTile(bundleId = 'cmyw', processId = 'u1
 
   const palette = buildOpticalPalette(bundle, { processId, opticalLayers, layerHeight: layerHeightMm, customLut: options.customLut });
 
-  const stacks64 = systematicStacks(opticalLayers, palette);
+  const stacks64 = systematicStacks(opticalLayers, palette, bundle);
   if (stacks64.length !== 64) throw new Error(`calibration stack generation produced ${stacks64.length} patches, expected 64`);
 
   const patchCells = options.patchCells ?? 6;
@@ -184,8 +196,8 @@ export function parseCalibrationLut(jsonText) {
 
   const addEntry = (stackRaw, colorRaw, idRaw) => {
     let bad = false;
-    if (!Array.isArray(stackRaw) || stackRaw.some((t) => !Number.isInteger(t) || t < 0 || t > 3)) {
-      errors.push(`patch ${idRaw ?? '?'}: stack must be an array of toolheads 0..3, got ${JSON.stringify(stackRaw)}`);
+    if (!Array.isArray(stackRaw) || stackRaw.some((t) => !Number.isInteger(t) || t < 0 || t > 4)) {
+      errors.push(`patch ${idRaw ?? '?'}: stack must be an array of toolheads 0..4, got ${JSON.stringify(stackRaw)}`);
       bad = true;
     }
     const rgb = parseHexColor(colorRaw);
@@ -204,14 +216,14 @@ export function parseCalibrationLut(jsonText) {
   if (Array.isArray(patches)) {
     for (const p of patches) {
       if (!p || typeof p !== 'object') { errors.push('patch entry must be an object'); continue; }
-      addEntry(p.stack ?? p.layers ?? p.toolSequence, p.hex ?? p.measuredHex ?? p.color ?? p.rgb, p.id ?? p.patchId);
+      addEntry(p.stack ?? p.layers ?? p.toolSequence, p.measuredHex || p.hex || p.color || p.rgb, p.id ?? p.patchId);
     }
   }
   const po = data.patchOverrides;
   if (po && typeof po === 'object' && !Array.isArray(po)) {
     for (const [k, v] of Object.entries(po)) {
       const stack = k.split(',').map((s) => parseInt(s.trim(), 10));
-      addEntry(stack, (v && typeof v === 'object' && !Array.isArray(v)) ? (v.hex ?? v.color ?? v.rgb ?? v.measuredHex) : v, k);
+      addEntry(stack, (v && typeof v === 'object' && !Array.isArray(v)) ? (v.measuredHex || v.hex || v.color || v.rgb) : v, k);
     }
   }
   if (!entries.length && !errors.length) errors.push('no calibration patches found in LUT');

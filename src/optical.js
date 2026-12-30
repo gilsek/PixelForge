@@ -662,8 +662,21 @@ function chromaDriftPenalty(targetLab, predLab) {
   }
   return pen;
 }
-function penalizedScore(targetLab, predLab, de) {
-  return de + chromaDriftPenalty(targetLab, predLab);
+// Viewing-Face Chromatic Coherence Penalty (zsplit_cmykw selection only;
+// reported meanDeltaE00 stays pure CIEDE2000). stack[0] is L1, the viewing-side
+// (face-down) front layer, so a magenta front layer tints the whole pixel pink
+// on screen/print. Neutral/cool targets (a* <= 5: steel, silver, cyan, blue,
+// green, grey) must never take T2 Magenta at L1; gold/yellow targets
+// (b* > 20, a* < 15) prefer T3 Yellow at L1 for the same reason.
+function viewingFacePenalty(targetLab, stack, bundleId) {
+  if (bundleId !== 'zsplit_cmykw' || !stack || stack[0] !== 1) return 0;
+  const a = targetLab[1], b = targetLab[2];
+  if (a <= 5) return 20;
+  if (b > 20 && a < 15) return 10;
+  return 0;
+}
+function penalizedScore(targetLab, predLab, de, stack, bundleId) {
+  return de + chromaDriftPenalty(targetLab, predLab) + viewingFacePenalty(targetLab, stack, bundleId);
 }
 function isNeutralOutcome(targetLab, predLab) {
   const ct = Math.hypot(targetLab[1], targetLab[2]);
@@ -676,7 +689,10 @@ function nearestPaletteEntry(palette, lab, topK = 32) {
   // Near-neutral targets search a wider candidate pool so a clean neutral
   // stack is not crowded out of the top-8 by saturated near-ties.
   const ct = Math.hypot(lab[1], lab[2]);
-  const kEff = ct < 16 ? Math.max(topK, 96) : topK;
+  // zsplit viewing-face guard targets need a wide pool so a non-magenta-front
+  // stack is actually among the CIEDE2000 candidates.
+  const faceGuard = palette.bundleId === 'zsplit_cmykw' && (lab[1] <= 5 || (lab[2] > 20 && lab[1] < 15));
+  const kEff = faceGuard ? Math.max(topK, 512) : (ct < 16 ? Math.max(topK, 96) : topK);
   const entries = palette.entries;
   let best = null, bestScore = Infinity;
   const cand = [];
@@ -692,7 +708,7 @@ function nearestPaletteEntry(palette, lab, topK = 32) {
   let bestE = best, bestDE = Infinity, bestSel = Infinity;
   for (const { e } of cand) {
     const de = deltaE2000(lab, e.lab);
-    const sel = penalizedScore(lab, e.lab, de);
+    const sel = penalizedScore(lab, e.lab, de, e.stack, palette.bundleId);
     if (sel < bestSel) { bestSel = sel; bestDE = de; bestE = e; }
   }
   return { entry: bestE, deltaE: bestDE };
@@ -714,7 +730,7 @@ function uniformDarkStack(palette, lab) {
     const fullCmy = present.has(0) && present.has(1) && present.has(2);
     if (!uniform && !fullCmy) continue;
     const de = deltaE2000(lab, e.lab);
-    const sel = penalizedScore(lab, e.lab, de);
+    const sel = penalizedScore(lab, e.lab, de, e.stack, palette.bundleId);
     if (sel < fbSel - 1e-9) { fbSel = sel; fbDE = de; fbBest = e; }
     if (neutralOnly && !isNeutralOutcome(lab, e.lab)) continue;
     if (sel < bestSel - 1e-9) { bestSel = sel; bestDE = de; best = e; }
@@ -723,7 +739,7 @@ function uniformDarkStack(palette, lab) {
   const cyan = palette.byStack.get(Array(palette.opticalLayers).fill(0).join(','));
   if (cyan && best && (!neutralOnly || isNeutralOutcome(lab, cyan.lab))) {
     const deCyan = deltaE2000(lab, cyan.lab);
-    if (deCyan <= bestDE + 1.0 && penalizedScore(lab, cyan.lab, deCyan) <= bestSel + 1.0) { best = cyan; bestDE = deCyan; }
+    if (deCyan <= bestDE + 1.0 && penalizedScore(lab, cyan.lab, deCyan, cyan.stack, palette.bundleId) <= bestSel + 1.0) { best = cyan; bestDE = deCyan; }
   }
   return { entry: best, deltaE: bestDE };
 }

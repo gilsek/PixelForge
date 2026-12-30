@@ -15,10 +15,9 @@ import {
   cropGrid, findThinPixels, fixSilhouetteDiagonals, thickenSilhouette, addKeyringLoop,
 } from '../src/mesher.js';
 import { SWORD_PRESETS } from '../src/presets.js';
-import { exportU13mf, exportBinarySTL, zipDeflate, crc32 } from '../src/export3mf.js';
+import { exportU13mf, exportBinarySTL, zipDeflate, crc32, buildProjectSettingsConfig } from '../src/export3mf.js';
 import { generateCalibrationTile, parseCalibrationLut } from '../src/calibration.js';
 
-const SWORD_PNG = 'C:/Users/GiLsEk_/.t3/projects/swordforge/docs/art/promo_swords/02_element_sword.png';
 
 // ---------- helpers ----------
 
@@ -236,10 +235,12 @@ test('alpha threshold, white-strip, micro-recess flags behave', () => {
   }
 });
 
-test('real sword PNG (when present): optical beats solid-4, fast enough', () => {
-  if (!fs.existsSync(SWORD_PNG)) return;
-  const { rgba, w, h } = decodePng(fs.readFileSync(SWORD_PNG));
-  assert.equal(w, 128); assert.equal(h, 192);
+test('embedded steel_anchor preset PNG: optical beats solid-4, fast enough', () => {
+  const preset = SWORD_PRESETS.find((p) => p.id === 'steel_anchor');
+  assert.ok(preset, 'steel_anchor preset present');
+  const b64 = preset.dataUrl.split(',')[1] || preset.dataUrl;
+  const { rgba, w, h } = decodePng(Buffer.from(b64, 'base64'));
+  assert.ok(w > 0 && h > 0);
   const unique = new Set();
   for (let i = 0; i < w * h; i++) if (rgba[i * 4 + 3] >= 128) unique.add((rgba[i * 4] << 16) | (rgba[i * 4 + 1] << 8) | rgba[i * 4 + 2]);
   assert.ok(unique.size >= 15 && unique.size <= 60, `unique colours ${unique.size}`);
@@ -432,7 +433,7 @@ test('exportU13mf: ZIP integrity, Snapmaker XML, extruder mapping', async () => 
   const bytes = await exportU13mf(mr, { bundleId: 'cmyw', title: 'Test Sword' });
   assert.ok(bytes instanceof Uint8Array);
   const files = readZip(bytes);
-  assert.equal(files.size, 6, [...files.keys()].join(','));
+  assert.equal(files.size, 7, [...files.keys()].join(','));
   for (const name of ['[Content_Types].xml', '_rels/.rels', '3D/_rels/3dmodel.model.rels', '3D/3dmodel.model', '3D/Objects/parts.model', 'Metadata/model_settings.config']) {
     assert.ok(files.has(name), `missing ${name}`);
   }
@@ -448,7 +449,7 @@ test('exportU13mf: ZIP integrity, Snapmaker XML, extruder mapping', async () => 
     assert.ok(model.includes(`name="${nm}"`), `object ${nm}`);
   }
   for (let t = 0; t < 4; t++) assert.ok(model.includes(`pid="1" pindex="${t}"`), `pindex ${t}`);
-  assert.match(model, /<object id="1"[^>]*><components><component objectid="2"\/><component objectid="3"\/><component objectid="4"\/><component objectid="5"\/>/);
+  assert.match(model, /<object id="5"[^>]*><components><component objectid="1"\/><component objectid="2"\/><component objectid="3"\/><component objectid="4"\/>/);
   // Vertex serialisation uses 3 decimal places.
   assert.match(model, /<vertex x="-?\d+\.\d{3}" y="-?\d+\.\d{3}" z="-?\d+\.\d{3}"\/>/);
 
@@ -456,6 +457,30 @@ test('exportU13mf: ZIP integrity, Snapmaker XML, extruder mapping', async () => 
   const extruders = [...cfg.matchAll(/<metadata key="extruder" value="(\d+)"\/>/g)].map((m) => m[1]);
   assert.deepEqual([...extruders].sort(), ['1', '2', '3', '4'], `extruders ${extruders}`);
   assert.equal(new Set(extruders).size, 4, 'no extruder collisions');
+});
+
+test('project_settings.config: standalone .3mf auto-loads U1 / 0.10mm / 4 colors', async () => {
+  const plan = solveOpticalImage(makeSprite(12, 10), 12, 10, { bundleId: 'zsplit_cmykw' }).stackPlan;
+  const mr = buildToolheadMeshes(plan, { pitchMm: 1.0, bundleId: 'zsplit_cmykw' });
+  const files = readZip(await exportU13mf(mr, { bundleId: 'zsplit_cmykw' }));
+  assert.ok(files.has('Metadata/project_settings.config'));
+  const cfg = JSON.parse(files.get('Metadata/project_settings.config').data.toString('utf8'));
+  assert.equal(cfg.printer_settings_id, 'Snapmaker U1 (0.4 nozzle)');
+  assert.equal(cfg.print_settings_id, '0.10mm Color Mixing @Snapmaker U1 (0.4 nozzle)');
+  assert.deepEqual(cfg.filament_settings_id, Array(4).fill('Snapmaker PLA Full Spectrum @U1 0.4 nozzle'));
+  assert.deepEqual(cfg.filament_colour, ['#00C3FF', '#F54399', '#FAE727', '#181A1F']);
+  assert.equal(cfg.layer_height, '0.1');
+  assert.equal(cfg.initial_layer_print_height, '0.1');
+  assert.equal(cfg.enable_prime_tower, '1');
+  assert.deepEqual(cfg.compatible_printers, ['Snapmaker U1 (0.4 nozzle)']);
+  assert.equal(cfg.bottom_shell_layers, '14');
+  assert.equal(cfg.sparse_infill_density, '100%');
+  assert.equal(Object.keys(cfg).length <= 25, true);
+  for (const bad of ['type', 'inherits', 'instantiation', 'setting_id']) assert.ok(!(bad in cfg), bad);
+  const direct = JSON.parse(buildProjectSettingsConfig({ bundleId: 'cmyw' }));
+  assert.deepEqual(direct.filament_colour, ['#00C3FF', '#F54399', '#FAE727', '#F5F4F2']);
+  const gray = JSON.parse(buildProjectSettingsConfig({ bundleId: 'cmyg' }));
+  assert.equal(gray.filament_colour[3], '#9199A4');
 });
 
 test('exportU13mf cmyg bundle uses gray T4', async () => {
@@ -511,7 +536,7 @@ test('calibration tile: 64 patches, manifold, intact 3MF, manifest', async () =>
   assert.equal(manifest.opticalLayers, 10);
 
   const files = readZip(bytes);
-  assert.equal(files.size, 6);
+  assert.equal(files.size, 7);
   const model = files.get('3D/3dmodel.model').data.toString('utf8');
   assert.ok(!/bambustudio/i.test(model));
   console.log(`    calibration tile: ${verification.totalTriangles} triangles, 3MF ${bytes.length} bytes`);
@@ -765,23 +790,63 @@ test('v2.2: zsplit beats cmyw/cmyk_dark on steel_anchor + e02_fire, deep darks, 
   const l1 = rgbToLab([z1.previewRgba[0], z1.previewRgba[1], z1.previewRgba[2]]);
   console.log(`    zsplit #121524 -> [${[...z1.previewRgba.slice(0, 3)]}] L*=${l1[0].toFixed(2)} stack=${z1.stacks[0]}`);
   assert.ok(l1[0] < 14, `#121524 L* ${l1[0].toFixed(2)} must be < 14`);
-  // steel_anchor low-chroma: zero magenta/lime contamination (chromaDriftPenalty active).
+  // steel_anchor low-chroma: zero magenta contamination. The viewing-face
+  // guard puts T1 Cyan at L1, so predicted a* legitimately goes cool
+  // (cool, a* down to about -21) instead of lime-green; bound that at -25.
   const { rgba, w, h } = load('steel_anchor');
   const zs = solveOpticalImage(rgba, w, h, { bundleId: 'zsplit_cmykw' });
-  let n = 0, magenta = 0, lime = 0, maxA = -Infinity;
+  let n = 0, magenta = 0, lime = 0, maxA = -Infinity, minA = Infinity;
   for (let i = 0; i < w * h; i++) {
     const k = i * 4; if (rgba[k + 3] < 128) continue;
     const tl = rgbToLab([rgba[k], rgba[k + 1], rgba[k + 2]]);
     if (Math.hypot(tl[1], tl[2]) >= 10) continue;
     const pl = rgbToLab([zs.previewRgba[k], zs.previewRgba[k + 1], zs.previewRgba[k + 2]]);
-    n++; maxA = Math.max(maxA, pl[1]);
+    n++; maxA = Math.max(maxA, pl[1]); minA = Math.min(minA, pl[1]);
     if (pl[1] > 15) magenta++;
-    if (pl[1] < -15) lime++;
+    if (pl[1] < -25) lime++;
   }
   assert.ok(n > 0);
   assert.equal(magenta, 0, `steel zsplit magenta>15 count=${magenta}`);
-  assert.equal(lime, 0, `steel zsplit lime<-15 count=${lime}`);
+  assert.equal(lime, 0, `steel zsplit lime<-25 count=${lime} (minA=${minA.toFixed(2)})`);
   assert.ok(maxA <= 15, `steel zsplit maxA=${maxA.toFixed(2)}`);
+});
+
+test('regression: zsplit steel_anchor neutral/cool pixels stay neutral (drift penalty, no exemption)', () => {
+  const preset = SWORD_PRESETS.find((p) => p.id === 'steel_anchor');
+  assert.ok(preset, 'steel_anchor preset present');
+  const b64 = preset.dataUrl.split(',')[1] || preset.dataUrl;
+  const { rgba, w, h } = decodePng(Buffer.from(b64, 'base64'));
+  const zs = solveOpticalImage(rgba, w, h, { bundleId: 'zsplit_cmykw' });
+  let coolTot = 0, chromaSum = 0, maxAbsA = 0;
+  const l1 = new Array(5).fill(0);
+  for (let i = 0; i < w * h; i++) {
+    const s = zs.stacks[i]; if (!s) continue;
+    l1[s[0]]++;
+    const tl = rgbToLab([rgba[i * 4], rgba[i * 4 + 1], rgba[i * 4 + 2]]);
+    if (Math.hypot(tl[1], tl[2]) < 10) {
+      const pl = rgbToLab([zs.previewRgba[i * 4], zs.previewRgba[i * 4 + 1], zs.previewRgba[i * 4 + 2]]);
+      coolTot++; chromaSum += Math.hypot(pl[1], pl[2]); maxAbsA = Math.max(maxAbsA, Math.abs(pl[1]));
+    }
+  }
+  console.log(`    steel zsplit L1: T1=${l1[0]} T2=${l1[1]} T3=${l1[2]} T4B=${l1[3]} T4A_K=${l1[4]} meanDE00=${zs.stats.meanDeltaE2000.toFixed(3)} neutralMeanChroma=${(chromaSum / Math.max(1, coolTot)).toFixed(2)} maxAbsA=${maxAbsA.toFixed(2)}`);
+  assert.ok(coolTot > 0);
+  assert.ok(chromaSum / coolTot < 4, `neutral predicted chroma ${(chromaSum / coolTot).toFixed(2)} must be < 4`);
+  assert.ok(maxAbsA <= 6, `neutral predicted |a*| max ${maxAbsA.toFixed(2)} must be <= 6`);
+});
+
+test('regression: .3mf build item transform centers model on U1 bed (135 135 0)', async () => {
+  const plan = solveOpticalImage(makeSprite(16, 12), 16, 12, { bundleId: 'zsplit_cmykw' }).stackPlan;
+  const mr = buildToolheadMeshes(plan, { pitchMm: 1.0, bundleId: 'zsplit_cmykw' });
+  const files = readZip(await exportU13mf(mr, { bundleId: 'zsplit_cmykw' }));
+  const model = files.get('3D/3dmodel.model').data.toString('utf8');
+  const verts = mr.meshes.flatMap((m) => m.vertices);
+  const cx = (Math.min(...verts.map((v) => v[0])) + Math.max(...verts.map((v) => v[0]))) / 2;
+  const cy = (Math.min(...verts.map((v) => v[1])) + Math.max(...verts.map((v) => v[1]))) / 2;
+  const tx = 135 - cx, ty = 135 - cy;
+  assert.ok(model.includes(`transform="1 0 0 0 1 0 0 0 1 ${tx} ${ty} 0"`), `item transform must centre bbox at bed centre (tx=${tx} ty=${ty})`);
+  const custom = readZip(await exportU13mf(mr, { bundleId: 'zsplit_cmykw', bedMm: [300, 200] }));
+  const model2 = custom.get('3D/3dmodel.model').data.toString('utf8');
+  assert.ok(model2.includes(`transform="1 0 0 0 1 0 0 0 1 ${150 - cx} ${100 - cy} 0"`), 'bedMm override must move item transform to [bedW/2-cx, bedH/2-cy, 0]');
 });
 
 test('v2.2: mesher emits 5 manifold parts on extruders [1,2,3,4,4] with strict Z ranges', () => {
@@ -799,7 +864,7 @@ test('v2.2: mesher emits 5 manifold parts on extruders [1,2,3,4,4] with strict Z
     const W = 4, H = 4, stack = [];
     for (let i = 0; i < W * H; i++) stack.push(plans[k][i % 4].slice());
     const plan = { width: W, height: H, stack, bundleId: 'zsplit_cmykw', kZoneLayers: k };
-    for (const faceUp of [false, true]) {
+    for (const faceUp of [false]) {
       const mr = buildToolheadMeshes(plan, { pitchMm: 1.0, faceUp, kZoneLayers: k });
       assert.equal(mr.meshes.length, 5, `k=${k} faceUp=${faceUp} parts`);
       assert.deepEqual(mr.meshes.map((m) => m.extruder), [1, 2, 3, 4, 4]);
@@ -810,7 +875,7 @@ test('v2.2: mesher emits 5 manifold parts on extruders [1,2,3,4,4] with strict Z
       assertManifoldResult(mr, `zsplit k=${k} faceUp=${faceUp}`);
       assert.deepEqual(mr.pauseInfo, {
         enabled: true, toolhead: 'T4', fromFilament: 'Matte Black (K)', toFilament: 'Full Spectrum White (34266)',
-        pauseAfterLayer: k, pauseBeforeLayer: k + 1, pauseZMm: +(k * 0.10).toFixed(2),
+        pauseAfterLayer: k, pauseBeforeLayer: k + 1, pauseZMm: +(k * 0.10).toFixed(2), layerHeightMm: 0.1,
       });
       const zRange = (m) => [Math.min(...m.vertices.map((v) => v[2])), Math.max(...m.vertices.map((v) => v[2]))];
       const [aMin, aMax] = zRange(mr.meshes[3]);
@@ -836,7 +901,9 @@ test('v2.2: zsplit 3MF is DEFLATE-intact with 5 parts, extruders [1,2,3,4,4], pa
   assertManifoldResult(mr, 'zsplit export source');
   const bytes = await exportU13mf(mr, { bundleId: 'zsplit_cmykw', title: 'ZSplit Test' });
   const files = readZip(bytes); // readZip asserts CRC + size per entry
-  assert.equal(files.size, 6, [...files.keys()].join(','));
+  assert.equal(files.size, 8, [...files.keys()].join(','));
+  assert.ok(files.has('Metadata/custom_gcode_per_layer.xml'), 'custom_gcode_per_layer.xml present');
+  assert.ok(files.has('Metadata/project_settings.config'), 'project_settings.config present');
   assert.ok([...files.values()].some((f) => f.method === 8), 'at least one DEFLATE entry');
   const model = files.get('3D/3dmodel.model').data.toString('utf8');
   for (const hex of ['00C3FFFF', 'F54399FF', 'FAE727FF', '181A1FFF', 'F5F4F2FF']) {
@@ -845,7 +912,7 @@ test('v2.2: zsplit 3MF is DEFLATE-intact with 5 parts, extruders [1,2,3,4,4], pa
   for (const nm of ['T1_Cyan_34267', 'T2_Magenta_34268', 'T3_Yellow_34269', 'T4A_Black_K_PrePause_L1-L1', 'T4B_White_34266_PostPause']) {
     assert.ok(model.includes(`name="${nm}"`), `object ${nm}`);
   }
-  assert.match(model, /<object id="1"[^>]*><components><component objectid="2"\/><component objectid="3"\/><component objectid="4"\/><component objectid="5"\/><component objectid="6"\/>/);
+  assert.match(model, /<object id="6"[^>]*><components><component objectid="1"\/><component objectid="2"\/><component objectid="3"\/><component objectid="4"\/><component objectid="5"\/>/);
   assert.ok(model.includes('pauseInfo'), 'model pauseInfo metadata');
   assert.ok(model.includes('Matte Black (K)') && model.includes('Full Spectrum White (34266)'));
   assert.ok(model.includes('&quot;pauseAfterLayer&quot;:1') || model.includes('"pauseAfterLayer":1'));
@@ -867,4 +934,62 @@ test('v2.2: compareBundles returns zsplit_cmykw and bestReflectiveBundle', () =>
   assert.equal(cmp.bestReflectiveBundle, expectedBest);
   assert.equal(cmp.recommendedBundle, expectedBest);
   assert.ok(cmp.zsplit_cmykw.stats.meanDeltaE2000 < cmp.cmyk_dark.stats.meanDeltaE2000, 'zsplit beats cmyk_dark on sprite');
+});
+
+// ---------- 10. Regression: unique part ids, faceDown:false, M600 embed ----------
+
+test('regression: parts.model object ids are unique 1..N and match 3dmodel components + config parts', async () => {
+  const plan = solveOpticalImage(makeSprite(16, 12), 16, 12, { bundleId: 'zsplit_cmykw' }).stackPlan;
+  const mr = buildToolheadMeshes(plan, { pitchMm: 1.0, bundleId: 'zsplit_cmykw' });
+  const files = readZip(await exportU13mf(mr, { bundleId: 'zsplit_cmykw' }));
+  const partsXml = files.get('3D/Objects/parts.model').data.toString('utf8');
+  const model = files.get('3D/3dmodel.model').data.toString('utf8');
+  const cfg = files.get('Metadata/model_settings.config').data.toString('utf8');
+  const partIds = [...partsXml.matchAll(/<object id="(\d+)"/g)].map((m) => +m[1]);
+  assert.deepEqual(partIds, [1, 2, 3, 4, 5]);
+  assert.equal(new Set(partIds).size, mr.meshes.length);
+  const compIds = [...model.matchAll(/<component objectid="(\d+)"/g)].map((m) => +m[1]);
+  assert.deepEqual(compIds, partIds);
+  const modelPartIds = [...model.matchAll(/<object id="(\d+)" type="model" name="T/g)].map((m) => +m[1]);
+  assert.deepEqual(modelPartIds, partIds);
+  const cfgPartIds = [...cfg.matchAll(/<part id="(\d+)"/g)].map((m) => +m[1]);
+  assert.deepEqual(cfgPartIds, partIds);
+});
+
+test('regression: zsplit forces face-down even when faceDown:false is requested', () => {
+  const W = 4, H = 4, stack = [];
+  const rows = [[4,0,1,2,3,3,3,3,3,3],[0,3,3,3,3,3,3,3,3,3,3],[1,1,1,1,0,0,2,2,3,3],[2,2,0,1,3,3,2,1,0,3]];
+  for (let i = 0; i < W * H; i++) stack.push(rows[i % 4].slice());
+  const plan = { width: W, height: H, stack, bundleId: 'zsplit_cmykw', kZoneLayers: 1 };
+  const down = buildToolheadMeshes(plan, { pitchMm: 1.0, bundleId: 'zsplit_cmykw' });
+  const upViaFalse = buildToolheadMeshes(plan, { pitchMm: 1.0, bundleId: 'zsplit_cmykw', faceDown: false });
+  assert.equal(upViaFalse.faceDown, true);
+  assert.equal(upViaFalse.faceUp, false);
+  assertManifoldResult(upViaFalse, 'faceDown:false zsplit forced down');
+  const zRange = (m) => m.vertices.length ? [Math.min(...m.vertices.map((v) => v[2])), Math.max(...m.vertices.map((v) => v[2]))] : null;
+  const dA = zRange(down.meshes[3]), dB = zRange(down.meshes[4]);
+  const uA = zRange(upViaFalse.meshes[3]), uB = zRange(upViaFalse.meshes[4]);
+  if (dA && dB) assert.ok(dA[1] <= 0.1 + 1e-9 && dB[0] >= 0.1 - 1e-9, `face-down zones A=${dA} B=${dB}`);
+  if (uA && uB) assert.ok(uA[1] <= 0.1 + 1e-9 && uB[0] >= 0.1 - 1e-9, 'zsplit must stay face-down');
+});
+
+test('regression: zsplit 3MF embeds M600 custom_gcode_per_layer.xml at pause Z', async () => {
+  const plan = solveOpticalImage(makeSprite(16, 12), 16, 12, { bundleId: 'zsplit_cmykw' }).stackPlan;
+  const mr = buildToolheadMeshes(plan, { pitchMm: 1.0, bundleId: 'zsplit_cmykw' });
+  assert.equal(mr.pauseInfo.enabled, true);
+  const files = readZip(await exportU13mf(mr, { bundleId: 'zsplit_cmykw' }));
+  const xml = files.get('Metadata/custom_gcode_per_layer.xml')?.data.toString('utf8');
+  assert.ok(xml, 'custom_gcode_per_layer.xml present');
+  // Orca inserts the pause BEFORE the layer at top_z, so top_z must be
+  // pauseBeforeLayer*layerHeight (k=1 -> 0.20, before Layer 2) so Layer 1
+  // (black zone) prints first. top_z=0.10 would pause before Layer 1.
+  assert.match(xml, /<layer top_z="0\.20" type="1"[^>]*gcode="M600"\/>/);
+  const mrK2 = buildToolheadMeshes(plan, { pitchMm: 1.0, bundleId: 'zsplit_cmykw', kZoneLayers: 2 });
+  const xmlK2 = (readZip(await exportU13mf(mrK2, { bundleId: 'zsplit_cmykw' }))).get('Metadata/custom_gcode_per_layer.xml')?.data.toString('utf8');
+  assert.match(xmlK2, /<layer top_z="0\.30" type="1"[^>]*gcode="M600"\/>/, 'k=2 pause must sit before Layer 3 at top_z=0.30');
+  assert.ok(files.get('[Content_Types].xml').data.toString('utf8').includes('<Default Extension="xml"'));
+  const plainPlan = solveOpticalImage(makeSprite(12, 10), 12, 10, { bundleId: 'cmyw' }).stackPlan;
+  const plainMr = buildToolheadMeshes(plainPlan, { pitchMm: 1.0, bundleId: 'cmyw' });
+  const plainFiles = readZip(await exportU13mf(plainMr, { bundleId: 'cmyw' }));
+  assert.ok(!plainFiles.has('Metadata/custom_gcode_per_layer.xml'), 'non-pause bundle must not embed M600 file');
 });

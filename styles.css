@@ -65,6 +65,8 @@ label.check.inline{display:inline-flex;margin:0}
 select{width:100%;margin-top:4px;background:var(--bg);color:var(--text);border:1px solid var(--border2);border-radius:6px;padding:6px 8px;font-size:13px}
 input[type=range]{width:100%;accent-color:var(--t1);margin:4px 0 2px}
 .hint{font-size:12px;color:var(--muted)}
+.recess-hint{display:block;margin-top:4px;color:var(--warn)}
+select:disabled{opacity:.45;cursor:not-allowed}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 
 /* ---------- preset strip ---------- */
@@ -117,6 +119,9 @@ figcaption{font-size:11px;color:var(--muted);margin-top:4px}
 #viewer3d{width:100%;height:46vh;min-height:300px;background:#0a0d11;border:1px solid var(--border);border-radius:6px;touch-action:none}
 .viewer-controls{margin-top:9px;display:flex;flex-direction:column;gap:7px}
 .explode-label{margin:0}
+.explode-row{display:flex;align-items:center;gap:8px}
+.explode-row input[type=range]{min-width:0;flex:1}
+#explodeValue{flex-shrink:0;min-width:40px;text-align:right}
 .btn-row{display:flex;gap:5px;flex-wrap:wrap;align-items:center}
 .chip{background:var(--panel2);border:1px solid var(--border2);color:var(--muted);border-radius:999px;padding:4px 11px;font-size:12px;cursor:pointer;font-family:var(--mono)}
 .chip.active{border-color:var(--t1);color:var(--text)}

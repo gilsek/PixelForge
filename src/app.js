@@ -79,6 +79,14 @@ function activateView(view) {
 }
 function applyBundle(bundleId) {
   state.bundle = bundleId;
+  const orientEl = $('optOrientation');
+  if (orientEl) {
+    const locked = bundleId === 'zsplit_cmykw';
+    if (locked) orientEl.value = 'face-down';
+    orientEl.disabled = locked;
+    orientEl.title = locked ? 'Z-Split requires Face-Down PEI' : '';
+    const oh = $('orientHint'); if (oh) oh.textContent = locked ? 'Z-Split requires Face-Down PEI (Face-Up locked)' : 'Face-Down PEI recommended for flat sprites';
+  }
   document.querySelectorAll('.bundle-btn').forEach((b) => b.classList.toggle('active', b.dataset.bundle === bundleId));
   updateBundleHint();
 }
@@ -150,7 +158,7 @@ function readOpticalOptions(bundleId) {
     bundleId,
     processId: $('optProcess').value,
     opticalLayers: Number($('optOpticalLayers').value),
-    microRecessLayers: Number($('optRecess').value),
+    microRecessLayers: bundleId === 'zsplit_cmykw' ? 0 : Number($('optRecess').value),
     outlineNoDither: $('optPreserveOutlines').checked,
     customLut: state.lut || undefined,
     kZoneLayers: state.kZoneLayers,
@@ -175,7 +183,7 @@ function buildMeshFor(solved) {
     reflectorHeightMm: proc.reflectorHeight,
     totalDepthMm: Number($('optTotalDepth').value),
     bundleId: optical ? solved.bundleId : 'cmyw',
-    faceUp: $('optOrientation').value === 'face-up',
+    faceUp: state.bundle !== 'zsplit_cmykw' && $('optOrientation').value === 'face-up',
     printabilityGuard: $('optGuard').checked,
     keyringLoop: $('optKeyring').checked,
     kZoneLayers: solved.kZoneLayers ?? solved.stackPlan?.kZoneLayers ?? state.kZoneLayers,
@@ -241,8 +249,13 @@ function runPipeline() {
       state.solidResult = cmp.solid;
     }
 
-    state.mesh = buildMeshFor(state.solved);
-    try { state.meshVerify = verifyMeshResult(state.mesh); } catch { state.meshVerify = null; }
+    // Lazy export: interactive refresh stays light (pixelize + optical solve +
+    // compare + 2D/3D slab previews + analytic swap/dimension/pitch/warning
+    // math only). The heavy 200k-340k-triangle manifold mesh is built and
+    // verified on demand at export time (see ensureMesh), so every
+    // interaction stays well under 300ms instead of paying full meshing cost.
+    state.mesh = null;
+    state.meshVerify = null;
 
     drawCanvases();
     updateQuantCards();
@@ -312,7 +325,7 @@ function feedViewer() {
     opticalCount: s.opticalLayers,
     compositeRgba: s.previewRgba,
     filaments: fils,
-    faceDown: $('optOrientation').value !== 'face-up',
+    faceDown: state.bundle === 'zsplit_cmykw' || $('optOrientation').value !== 'face-up',
     layerHeightMm: processPreset().layerHeight,
     reflectorHeightMm: processPreset().reflectorHeight,
     kZoneLayers: s.kZoneLayers ?? s.stackPlan?.kZoneLayers ?? state.kZoneLayers,
@@ -429,6 +442,8 @@ function updateBundleHint() {
   };
   $('bundleHint').textContent = hints[state.bundle] || '';
   const isZS = state.bundle === 'zsplit_cmykw';
+  const recessEl = $('optRecess'); if (recessEl) recessEl.disabled = isZS;
+  const recessHint = $('recessHint'); if (recessHint) recessHint.hidden = !isZS;
   const kzEl = $('kzonePicker'); if (kzEl) kzEl.hidden = !isZS;
   const bar = $('zsplitBar');
   if (bar) { const Nloc = Number($('optOpticalLayers')?.value) || 10; const kz = state.kZoneLayers;
@@ -457,7 +472,7 @@ function renderSwatches() {
   }
   const note = document.createElement('div'); note.className = 'swatch';
   note.innerHTML = state.bundle === 'zsplit_cmykw'
-    ? '<span class="sku">1× M600 @ 0.10mm<br>T4: Black K → White 34266</span>'
+    ? `<span class="sku">1× M600 before L${(state.kZoneLayers ?? 1) + 1} (Z ${(((state.kZoneLayers ?? 1) + 1) * 0.10).toFixed(2)}mm)<br>T4: Black K → White 34266</span>`
     : state.bundle === 'cmyg'
     ? '<span class="sku">T4 alternate<br>White 34266 · TD 6.5</span>'
     : state.bundle === 'cmyk_dark'
@@ -502,16 +517,23 @@ function updateQuantCards() {
     <dt>AMS purge waste (est. 0.8–1.2 g/change)</dt><dd class="mono">est. ${fmt(est.singleNozzleAMS.estimatedPurgeGrams, 1)} g</dd>
     <dt>Time saved (est.)</dt><dd class="mono">${mmss(Math.max(0, est.timeSavedSec))}</dd>`;
 
-  if (mesh) {
-    const pitch = mesh.pitchMm;
+  {
+    // Analytic (pre-mesh) dimensions: pitch from sword length, depth from the
+    // Total Depth control. Triangle count appears only after export-time
+    // meshing; before that it honestly reads "On export (strict 2-manifold)".
+    const pitch = mesh ? mesh.pitchMm : currentPitch();
+    const widthMm = mesh ? mesh.widthMm : s.width * pitch;
+    const heightMm = mesh ? mesh.heightMm : s.height * pitch;
+    const depthMm = mesh ? mesh.totalDepthMm : Number($('optTotalDepth').value);
+    const tris = mesh ? (mesh.meshes || []).reduce((a, m) => a + (m.triangleCount || 0), 0) : null;
     $('fitCard').innerHTML = `
-      <dt>Model W × H × D</dt><dd class="mono">${fmt(mesh.widthMm, 1)} × ${fmt(mesh.heightMm, 1)} × ${fmt(mesh.totalDepthMm, 2)} mm</dd>
+      <dt>Model W × H × D</dt><dd class="mono">${fmt(widthMm, 1)} × ${fmt(heightMm, 1)} × ${fmt(depthMm, 2)} mm</dd>
       <dt>Build plate</dt><dd class="mono">270 × 270 mm</dd>
       <dt>Pixel pitch</dt><dd class="mono">${fmt(pitch, 3)} mm/px</dd>
-      <dt>Triangles</dt><dd class="mono">${(mesh.meshes || []).reduce((a, m) => a + (m.triangleCount || 0), 0).toLocaleString()}</dd>`;
+      <dt>Triangles</dt><dd class="mono">${tris != null ? tris.toLocaleString() : 'On export (strict 2-manifold)'}</dd>`;
     const warn = $('fitWarnings');
     warn.innerHTML = '';
-    if (mesh.heightMm > 270 || mesh.widthMm > 270) {
+    if (heightMm > 270 || widthMm > 270) {
       warn.innerHTML += '<span class="warn-badge">Exceeds 270×270mm plate</span>';
     }
     if (pitch < processPreset().nozzleMm * 1.5) {
@@ -519,7 +541,7 @@ function updateQuantCards() {
       span.textContent = `Pitch < 1.5× nozzle (${fmt(processPreset().nozzleMm, 2)}mm) — thin features may not resolve`;
       warn.appendChild(span);
     }
-    (mesh.warnings || []).forEach((wn) => {
+    (mesh?.warnings || []).forEach((wn) => {
       if (wn.code === 'pitch_lt_nozzle' || wn.code === 'pitch_lt_1.5_nozzle') {
         const span = document.createElement('span'); span.className = 'warn-badge';
         span.textContent = wn.message; warn.appendChild(span);
@@ -610,9 +632,11 @@ function buildLayerFilter(n) {
     b.addEventListener('click', () => {
       wrap.querySelectorAll('.chip').forEach((c) => c.classList.toggle('active', c === b));
       if (!state.viewer) return;
-      if (val === 'reflector') state.viewer.setActiveLayer('reflector');
+      if (val === 'reflector' || val === 'backing') state.viewer.setActiveLayer(val);
       else if (val === -1) state.viewer.setActiveLayer(-1);
-      else state.viewer.setActiveLayer(Number(val));
+      else if (typeof val === 'string' && val.trim() !== '' && Number.isFinite(Number(val))) state.viewer.setActiveLayer(Number(val));
+      else if (typeof val === 'number' && Number.isFinite(val)) state.viewer.setActiveLayer(val);
+      else state.viewer.setActiveLayer(-1);
     });
     wrap.appendChild(b);
     return b;
@@ -624,21 +648,37 @@ function buildLayerFilter(n) {
 }
 
 // ---------------------------------------------------------------------- export
+// Lazy full meshing: buildToolheadMeshes + verifyMeshResult run only here,
+// at export time (Guard/Keyring checkbox state is read at build time), never
+// on interactive refresh. The status text paints first via rAF + setTimeout(0)
+// so the heavy synchronous mesh does not freeze the "Building..." label.
+function setExportBusy(busy) {
+  ['btnExport3mf', 'btnExportHeader', 'btnExportStl'].forEach((id) => {
+    const el = $(id);
+    if (el) el.disabled = busy;
+  });
+}
+const nextPaint = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+
 async function ensureMesh() {
   if (!state.solved) throw new Error('No artwork solved yet');
-  if (!state.mesh) state.mesh = buildMeshFor(state.solved);
+  if (!state.mesh) {
+    $('exportStatus').textContent = 'Building manifold mesh...';
+    await nextPaint();
+    state.mesh = buildMeshFor(state.solved);
+    state.meshVerify = verifyMeshResult(state.mesh);
+  }
   return state.mesh;
 }
 
 async function onExport3mf() {
-  const btn = $('btnExport3mf');
   const status = $('exportStatus');
-  btn.disabled = true;
+  setExportBusy(true);
   try {
-    status.textContent = 'meshing + DEFLATE compressing…';
-    await new Promise((r) => setTimeout(r, 10));
+    status.textContent = 'Building manifold mesh...';
+    await nextPaint();
     const mesh = await ensureMesh();
-    const verify = verifyMeshResult(mesh);
+    const verify = state.meshVerify || verifyMeshResult(mesh);
     state.meshVerify = verify;
     const name = slug(state.raw ? state.raw.name : 'pixelforge');
     const bytes = await exportU13mf(mesh, {
@@ -649,24 +689,36 @@ async function onExport3mf() {
     download(bytes, `${name}_u1_fullspectrum.3mf`);
     const tris = verify.totalTriangles ?? (mesh.meshes || []).reduce((a, m) => a + (m.triangleCount || 0), 0);
     const kb = (bytes.byteLength / 1024).toFixed(1);
-    status.textContent = `${verify.ok ? '✓ manifold OK' : '⚠ manifold warnings'} · ${tris.toLocaleString()} triangles · ${kb} KB`;
+    status.textContent = verify.ok
+      ? `PASS (0 err) · ${tris.toLocaleString()} triangles · ${kb} KB`
+      : `⚠ manifold warnings · ${tris.toLocaleString()} triangles · ${kb} KB`;
+    updateQuantCards();
   } catch (err) {
     console.error(err);
     status.textContent = `Export failed: ${err.message}`;
   } finally {
-    btn.disabled = false;
+    setExportBusy(false);
   }
 }
 
-function onExportStl() {
+async function onExportStl() {
+  const status = $('exportStatus');
+  setExportBusy(true);
   try {
-    const mesh = state.mesh || (state.solved ? buildMeshFor(state.solved) : null);
-    if (!mesh) { $('exportStatus').textContent = 'Solve an artwork first.'; return; }
+    if (!state.solved) { status.textContent = 'Solve an artwork first.'; return; }
+    status.textContent = 'Building manifold mesh...';
+    await nextPaint();
+    const mesh = await ensureMesh();
+    const verify = state.meshVerify;
     const bytes = exportBinarySTL(mesh);
     download(bytes, `${slug(state.raw ? state.raw.name : 'pixelforge')}_monochrome.stl`);
-    $('exportStatus').textContent = `STL exported · ${(bytes.byteLength / 1024).toFixed(1)} KB (monochrome — all toolheads merged)`;
+    const tris = verify?.totalTriangles ?? (mesh.meshes || []).reduce((a, m) => a + (m.triangleCount || 0), 0);
+    status.textContent = `STL exported · ${tris.toLocaleString()} triangles · ${(bytes.byteLength / 1024).toFixed(1)} KB (monochrome — all toolheads merged)${verify?.ok ? ' · PASS (0 err)' : ''}`;
+    updateQuantCards();
   } catch (err) {
-    $('exportStatus').textContent = `STL export failed: ${err.message}`;
+    status.textContent = `STL export failed: ${err.message}`;
+  } finally {
+    setExportBusy(false);
   }
 }
 

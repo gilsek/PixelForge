@@ -27,8 +27,8 @@ The Snapmaker U1's Inkjet-like Full Spectrum workflow changes the physics: inste
 color *beside* itself, you print four optically translucent filaments (Cyan / Magenta / Yellow /
 White-or-Gray) in thin stacked layers over a white reflector. Light passes down through the stack,
 bounces off the reflector, and passes back up — so the perceived color is the Kubelka-Munk
-absorption/scattering mix of the whole stack. With 5 layers × 4 toolheads you get up to
-4<sup>5</sup> = 1024 distinct physical colors from four filaments, all within a ~0.9 mm optical cap.
+absorption/scattering mix of the whole stack. With 10 optical layers × 4 toolheads you get up to
+4<sup>10</sup> stack combinations (pruned to a canonical palette) from four filaments, all within a 1.00 mm optical cap.
 
 PixelForge makes that workflow usable for flat pixel art:
 
@@ -108,14 +108,34 @@ printer **Snapmaker U1 (0.4 nozzle)**, process **0.10mm Color Mixing @Snapmaker 
 **Snapmaker PLA Full Spectrum @U1**, keep the wall generator on **classic** (not Arachne), and
 print face-down on the Smooth PEI plate.
 
+> Open `.3mf` as Project → Snapmaker U1 · 0.10mm Color Mixing · 4 Full Spectrum colors · Layer 2 `M600` pause all pre-configured automatically! The embedded `Metadata/project_settings.config` is a minimal, MIT-clean preset link (printer/print/filament IDs, colors, layer height, solid reflector shells via `bottom_shell_layers: 14` / 100% infill, prime tower and color-penetration layers); headless CLI slicing uses the official U1 profiles via `--load-settings` (a bare `--slice 0` without machine profiles is not supported by the CLI and is not claimed).
+
+### M600 pause: automatic metadata vs. manual confirmation (do not skip)
+
+The exported `.3mf` embeds automatic per-layer pause metadata in
+`Metadata/custom_gcode_per_layer.xml` (the single M600 entry for the Z-Split T4 swap), so a
+full import carries the pause with it. A **Geometry-only** import drops that metadata — the
+geometry itself contains no pause. To prevent a failed print (L2-L24 printed in Matte Black K
+because nobody swapped T4 to White), always run this manual checklist after a Geometry-only
+import, and confirm it even after a full import:
+
+1. Orca **Preview** tab → **Layer 2** (`0.20mm` start, right after L1).
+2. Right-click Layer 2 → **Add Pause (M600)**.
+3. Verify exactly one pause exists, at Layer 2 only; at that pause swap **only T4** from
+   Matte Black K to Official Full Spectrum White (34266), then purge until clean white
+   flows before resuming (At M600 pause: swap T4 Black -> White and purge until clean white flows before resuming).
+
+Headline timing in the benchmark is a **-56.7%** improvement (6,219s → 2,695s, computed
+dynamically from the current slice, rounded to one decimal). At the M600 pause: swap T4 Black -> White and purge until clean white flows before resuming.
+
 ## v2.2 iteration log (trial and error) - Trial 1 to 4
 
 - **Trial 1 — Legacy 4-Color:** solid towers per color; honest baseline (124 swaps on the anchor
   preset class, only 4 output colors). ΔE is the worst of all configs.
 - **Trial 2 — v2.0 Shallow 5L (0.50mm optical, 2.0mm total):** mixing works, but 0.5mm of
-  translucent stack washes out ("물빠짐") — saturated colors desaturate toward the reflector and
+  translucent stack washes out (washed-out / desaturated) — saturated colors desaturate toward the reflector and
   neutrals drift. Canonical shallow palettes capped the achievable chroma.
-- **Trial 4 - v2.2 Stock U1 Z-Split 5-Color CMYKW (1x M600, No LED):** K-Zone L1 (0.10mm, Best DE) in Matte Black, one M600 pause, then White Zone B. Verified in Snapmaker Orca 2.4.3: Steel Sword (Anchor) 26 swaps, 35m 30s, 2.01g, DE 9.65; Flame Blade 34 swaps, 1h 41m 34s, 3.11g, DE 10.00; all 7 presets PASS (0 err), 24 layers.
+- **Trial 4 - v2.2 Stock U1 Z-Split 5-Color CMYKW (1x M600, No LED):** K-Zone L1 (0.10mm, Best DE) in Matte Black, one M600 pause, then White Zone B. Verified in Snapmaker Orca 2.4.3: Steel Sword (Anchor) 21 swaps, 44m 55s, 4.09g, modeled DE 10.36; Flame Blade 34 swaps, 2h 2m 25s, 5.81g, modeled DE 9.95; all 7 presets PASS (0 err), 24 layers.
 - **Trial 3 — v2.1 Deep 10L (1.00mm optical, 2.40mm total):** the canonical deep solver
   (10 layers, 4<sup>10</sup> stack space pruned to a canonical palette) plus two new bundles
   fixes the washout: **CMYK-Dark** reaches deep blacks (matte-black T4, `#121524`-class outlines
@@ -123,7 +143,7 @@ print face-down on the Smooth PEI plate.
   transmissive lightbox mode for neon contrast/saturation. Live `compareBundles` now evaluates
   seven rows: `solid4`, `shallow5_cmyw`, deep `cmyw`, deep `cmyg`, `cmyk_dark`, `backlit_cmyw`, and the flagship `zsplit_cmykw` (best reflective on Steel/Flame).
 
-Latest **Snapmaker Orca 2.4.3** verified numbers live in benchmarks/u1_orca_benchmark.json (regenerated 2026-12-30, config.version: v2.2-zsplit-cmykw, 10 optical layers, 2.4mm total): Trial 4 Z-Split reaches Steel mean DE 9.65 (26 swaps, 35m 30s, 2.01g) and Flame Blade DE 10.00 (34 swaps, 1h 41m 34s, 3.11g), all 7 presets PASS (0 err) / 24 layers; the page-bottom Iteration Log table renders Trial 1 to 4 per preset from
+Latest **Snapmaker Orca 2.4.3** verified numbers live in benchmarks/u1_orca_benchmark.json (regenerated 2026-12-30, config.version: v2.2-zsplit-cmykw, 10 optical layers, 2.4mm total): Trial 4 Z-Split reaches Steel mean modeled DE 10.36 (CMYW 12.97; 21 swaps, 44m 55s, 4.09g) and Flame Blade modeled DE 9.95 (CMYW 10.72; 34 swaps, 2h 2m 25s, 5.81g), all 7 presets PASS (0 err) / 24 layers. Per-preset recommended bundle follows the modeled DE winner: Steel/Flame/Terra use Z-Split, while bright white-dominant Tide/Storm (and Five-Element/Gale) recommend 4-spool CMYW, because Z-Split L1 carries no White and suits dark/warm sprites best; the page-bottom Iteration Log table renders Trial 1 to 4 per preset from
 `iterationComparison` (Orca-verified layers/swaps/time vs theoretical-TD ΔE). The 3D viewer and
 Z-Layer Toolhead Map label 10-layer stacks without overlap (L1/L3/L5/L7/L10 + Reflector/Backing
 in the viewer; 12 cards via `repeat(auto-fit, minmax(125px, 1fr))` in the map).
@@ -140,7 +160,10 @@ PixelForge is **not yet validated on physical U1 hardware**. What is verified to
 What is deliberately **not** claimed:
 
 - Kubelka-Munk predictions use **theoretical transmittance-depth (TD) values** from Snapmaker
-  Orca's `filaments_colours.json`. Real printed color depends on the actual filament batch,
+  Orca's `filaments_colours.json`, with `KM_SCALE=5.0` as an uncalibrated theoretical constant
+  (not fitted to printed samples). All ΔE figures in this repo are **modeled ΔE** (never measured ΔE),
+  and the 0.015 reflectance floor bounds modeled L* at about 12.74 — a model floor, not a measured
+  print value. Real printed color depends on the actual filament batch,
   nozzle, temperature and layer adhesion, so predicted hex values are engineering estimates.
 - AMS swap time/purge figures are estimates (labeled `est.` everywhere), not measurements.
 

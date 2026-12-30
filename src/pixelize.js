@@ -1,5 +1,5 @@
-// SwordForge dot_pipeline.py + master_palette_128.json + ffbe_dot.py 의 충실한 JS 이식.
-// 순수 ES Module, 외부 의존성 0, 브라우저·Node v24 공통.
+// Faithful JS port of SwordForge dot_pipeline.py + master_palette_128.json + ffbe_dot.py.
+// Pure ES module, zero external dependencies, browser and Node v24 compatible.
 export const MASTER_PALETTE_128 = Object.freeze("#121622,#1E2633,#2C394A,#3D4E63,#50647B,#657A92,#7E93A8,#9AA9B8,#B6BFC2,#D0CFC2,#E4E0CF,#F2EFE3,#05050A,#0C0D17,#121524,#1A1D30,#21273C,#293148,#313B53,#39465E,#425169,#4B5D73,#54687E,#5E7487,#32200B,#523713,#6F4E1D,#8C6629,#A77F35,#BE9745,#C5A966,#CDBA86,#D6CAA4,#E1DAC1,#260309,#41060D,#5B0B0D,#741410,#8C2416,#A3361D,#B94C25,#CE642E,#D28149,#D59B64,#D9B17E,#DEC498,#E3D4B0,#EAE2C8,#08102B,#0F1F48,#183164,#22477E,#2D5E96,#3A76AD,#4F8FBD,#6DA4C3,#8BB7CA,#A6C8D2,#C0D7DC,#D9E6E8,#082618,#0F4226,#185C33,#22763D,#2D8E46,#39A64E,#47BB55,#64C16A,#80C880,#9ED09B,#BADAB5,#D2E4CD,#190821,#2A113C,#381A56,#44256F,#4D3087,#553D9E,#5C4BB4,#6E68BB,#8385C3,#9EA3CC,#B7BDD7,#CFD5E2,#6E5B35,#846D44,#998054,#A8906A,#B2A084,#BEB19D,#CBC2B5,#D9D3CC,#E8E5E2,#F8F7F7,#201109,#382011,#4F301B,#654125,#7A5330,#8F653C,#A27748,#B1895A,#B89B73,#C1AB8B,#FFF6B8,#FFE26A,#F2C037,#D69420,#A86318,#6E3912,#FF8A80,#E84545,#C22731,#8C1826,#520E1D,#D54481,#D9A6BB,#1F83AD,#339ECC,#66ADCC,#121317,#2D3038,#484D58,#646A78,#838895,#A4A7B0,#C4C6CB,#E4E5E7".split(",").map((s) => s.toUpperCase()));
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -11,7 +11,7 @@ if (MASTER_PALETTE_128.length !== 128 || new Set(MASTER_PALETTE_128).size !== 12
   throw new Error("MASTER_PALETTE_128 must contain exactly 128 unique colors");
 }
 
-// ---- CIELAB D65 (dot_pipeline._rgb_to_lab 이식) ----
+// ---- CIELAB D65 (port of dot_pipeline._rgb_to_lab) ----
 function rgbToLab(r, g, b) {
   const pivot = (c) => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
   const R = pivot(r), G = pivot(g), B = pivot(b);
@@ -48,7 +48,7 @@ function nearestMaster(r, g, b, darkOnly = false) {
   return v;
 }
 
-// ---- 판정 ----
+// ---- Native-dot detection ----
 export function detectNeedsPixelize(rgba, w, h) {
   const uniq = new Set();
   let semi = 0;
@@ -63,7 +63,7 @@ export function detectNeedsPixelize(rgba, w, h) {
   return { needsPixelize: !isNativeDot, width: w, height: h, uniqueColors: uniq.size, semiTransparentRatio };
 }
 
-// ---- 배경 제거 ----
+// ---- Background removal ----
 const isBgLike = (r, g, b, corners) => {
   for (const [cr, cg, cb] of corners) if (Math.abs(r - cr) <= 40 && Math.abs(g - cg) <= 40 && Math.abs(b - cb) <= 40) return true;
   return Math.min(r, g, b) > 225 && Math.max(r, g, b) - Math.min(r, g, b) < 28;
@@ -72,8 +72,8 @@ const isBgLike = (r, g, b, corners) => {
 function removeBackgroundAuto(src, w, h) {
   const out = new Uint8ClampedArray(src);
   const corners = [[0, 0], [w - 1, 0], [0, h - 1], [w - 1, h - 1]].map(([x, y]) => {
-    const i = (y * w + x) * 4; return [src[i], src[i + 1], src[i + 2]];
-  });
+    const i = (y * w + x) * 4; return src[i + 3] < 128 ? null : [src[i], src[i + 1], src[i + 2]];
+  }).filter(Boolean);
   const bg = new Uint8Array(w * h);
   const q = [];
   for (const [x, y] of [[0, 0], [w - 1, 0], [0, h - 1], [w - 1, h - 1]]) { if (!bg[y * w + x]) { bg[y * w + x] = 1; q.push(y * w + x); } }
@@ -110,7 +110,7 @@ function stripWhiteFringe(data, w, h, passes = 2) {
   }
 }
 
-// ffbe_dot.key_magenta 이식: core/fringe + 3회 확장 + 3px 밴드 마젠타 캐스트 제거
+// Port of ffbe_dot.key_magenta: core/fringe + 3x dilation + 3px band magenta-cast removal
 function removeMagenta(src, w, h) {
   const out = new Uint8ClampedArray(src);
   const n = w * h;
@@ -137,7 +137,7 @@ function removeMagenta(src, w, h) {
     if (!grow.length) break;
     for (const i of grow) bg[i] = 1;
   }
-  // 거리 <=3 밴드 (bg에서 다중 출발 BFS, 맨해튼 거리)
+  // Distance <= 3 band (multi-source BFS from bg, Manhattan distance)
   const dist = new Int32Array(n).fill(-1);
   const q = [];
   for (let i = 0; i < n; i++) if (bg[i]) { dist[i] = 0; q.push(i); }
@@ -163,7 +163,7 @@ function removeMagenta(src, w, h) {
   return out;
 }
 
-// ---- 선명도 (3x3 unsharp) ----
+// ---- Sharpness (3x3 unsharp mask) ----
 function sharpen(data, w, h, sharpness) {
   if (!sharpness || sharpness === 1) return;
   const src = new Uint8ClampedArray(data);
@@ -181,7 +181,7 @@ function sharpen(data, w, h, sharpness) {
   }
 }
 
-// ---- Premultiplied BOX 영역 평균 다운샘플 ----
+// ---- Premultiplied BOX area-average downsampling ----
 function resizePremultiplied(src, sw, sh, dw, dh) {
   const out = new Uint8ClampedArray(dw * dh * 4);
   const sx = sw / dw, sy = sh / dh;
@@ -207,7 +207,7 @@ function resizePremultiplied(src, sw, sh, dw, dh) {
   return out;
 }
 
-// HLS darken (colorsys.rgb_to_hls / hls_to_rgb 이식)
+// HLS darken (port of colorsys.rgb_to_hls / hls_to_rgb)
 function rgbToHls(r, g, b) {
   r /= 255; g /= 255; b /= 255;
   const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
@@ -248,7 +248,7 @@ function adaptiveCenters(data, w, h, k) {
   if (!uniq.size) return [];
   const entries = [...uniq.entries()];
   if (entries.length <= k) return entries.map(([key]) => [(key >> 16) & 255, (key >> 8) & 255, key & 255]);
-  // 빈도 가중 샘플 풀
+  // Frequency-weighted sample pool
   const pool = [];
   for (const [key, cnt] of entries) { const rep = Math.max(1, Math.min(20, cnt)); for (let t = 0; t < rep; t++) pool.push(key); }
   const rand = mulberry(1234567);
@@ -266,7 +266,7 @@ function adaptiveCenters(data, w, h, k) {
     while (idx < dists.length - 1 && pick > dists[idx]) { pick -= dists[idx]; idx++; }
     centers.push(labsPool[idx].slice());
   }
-  // k-means 반복 (풀 기준)
+  // Center selection (k-means++ sampling)
   let assign = new Int32Array(labsPool.length);
   for (let iter = 0; iter < 25; iter++) {
     const sums = centers.map(() => [0, 0, 0, 0]);
@@ -280,7 +280,7 @@ function adaptiveCenters(data, w, h, k) {
     centers.forEach((c, ci) => { const s = sums[ci]; if (s[3]) { const nl = [s[0] / s[3], s[1] / s[3], s[2] / s[3]]; if (labDist2(c, nl) > 1e-6) moved = true; centers[ci] = nl; } });
     if (!moved) break;
   }
-  // 센터별 실제 RGB 평균 (풀의 키 평균)
+  // Per-center actual RGB mean (pool key average)
   const rgbSums = centers.map(() => [0, 0, 0, 0]);
   for (let i = 0; i < labsPool.length; i++) {
     const key = pool[i], s = rgbSums[assign[i]];
@@ -304,12 +304,12 @@ export function pixelizeArtwork(rgba, w, h, options = {}) {
   else if (bgMode === "none") work = new Uint8ClampedArray(rgba);
   else work = removeBackgroundAuto(rgba, w, h);
 
-  // 알파 bbox 타이트 크롭
+  // Tight alpha bounding-box crop
   let minX = w, minY = h, maxX = -1, maxY = -1;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     if (work[(y * w + x) * 4 + 3] > 0) { if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y; }
   }
-  if (maxX < 0) throw new Error("배경 제거 후 남는 픽셀이 없습니다");
+  if (maxX < 0) throw new Error("No opaque pixels remain after background removal.");
   const cw = maxX - minX + 1, ch = maxY - minY + 1;
   let crop = new Uint8ClampedArray(cw * ch * 4);
   for (let y = 0; y < ch; y++) crop.set(work.subarray(((minY + y) * w + minX) * 4, ((minY + y) * w + minX + cw) * 4), y * cw * 4);
@@ -337,7 +337,7 @@ export function pixelizeArtwork(rgba, w, h, options = {}) {
     if (a) { out[doo] = resized[so]; out[doo + 1] = resized[so + 1]; out[doo + 2] = resized[so + 2]; out[doo + 3] = 255; }
   }
 
-  // 팔레트 스냅
+  // Palette snap
   if (paletteMode === "adaptive") {
     const centers = adaptiveCenters(out, canvasW, canvasH, maxColors);
     const cLabs = centers.map(([r, g, b]) => labOf(r, g, b));
@@ -381,7 +381,7 @@ export function pixelizeArtwork(rgba, w, h, options = {}) {
     }
   }
 
-  // capColors: 빈도 최하위색 -> Lab 최근색 병합 반복
+  // capColors: merge rarest colors into nearest Lab color, repeat
   while (true) {
     const counts = new Map();
     for (let i = 0; i < canvasW * canvasH; i++) {
@@ -406,7 +406,7 @@ export function pixelizeArtwork(rgba, w, h, options = {}) {
     }
   }
 
-  // 최종 알파 이진화 보장 + 통계
+  // Final alpha binarization guarantee + stats
   const used = new Map();
   let opaquePixels = 0, semi = 0;
   for (let i = 0; i < canvasW * canvasH; i++) {

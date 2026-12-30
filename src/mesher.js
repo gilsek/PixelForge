@@ -381,15 +381,15 @@ export function buildToolheadMeshes(stackPlan, options = {}) {
   const nozzle = options.nozzleMm ?? 0.4;
   const layerH = options.layerHeightMm ?? options.layerHeight ?? 0.10;
   const reflectorH = options.reflectorHeightMm ?? options.reflectorHeight ?? 0.40;
-  const faceUp = options.faceUp ?? (options.orientation === 'face-up' || options.orientation === 'up') ?? false;
-  const faceDown = !faceUp;
   const bundleId = options.bundleId ?? stackPlan.bundleId ?? 'cmyw';
   const isZSplit = String(bundleId).toLowerCase().replace(/[^a-z0-9]/g, '').includes('zsplit');
+  const faceUp = !isZSplit && (options.faceUp === true || options.faceDown === false || options.orientation === 'face-up' || options.orientation === 'up');
+  const faceDown = !faceUp;
   const kZoneLayers = isZSplit ? clamp(Math.round(options.kZoneLayers ?? stackPlan.kZoneLayers ?? 1) || 1, 1, 2) : null;
   const pauseInfo = isZSplit ? {
     enabled: true, toolhead: 'T4', fromFilament: 'Matte Black (K)', toFilament: 'Full Spectrum White (34266)',
     pauseAfterLayer: kZoneLayers, pauseBeforeLayer: kZoneLayers + 1,
-    pauseZMm: +(kZoneLayers * layerH).toFixed(2),
+    pauseZMm: +(kZoneLayers * layerH).toFixed(2), layerHeightMm: +layerH.toFixed(2),
   } : null;
 
   // Resolve per-pixel stacks into a mutable working copy (keyring/guard may extend).

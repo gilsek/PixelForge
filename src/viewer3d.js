@@ -146,7 +146,7 @@ export function createExplodedViewer(canvas, viewerOptions = {}) {
   const ctx = canvas.getContext('2d');
 
   const state = {
-    yaw: -0.58, pitch: 0.52, zoom: 1.32,
+    yaw: -0.62, pitch: 0.44, zoom: 1.32,
     explode: 0.55,
     activeLayer: -1,       // -1 | 0..N-1 | 'reflector' | 'backing'
     toolFilter: -1,        // -1 | 0..3
@@ -187,22 +187,13 @@ export function createExplodedViewer(canvas, viewerOptions = {}) {
           px[k] = 18; px[k + 1] = 30; px[k + 2] = 44; px[k + 3] = 110;
         }
       }
-    } else if (slab.kind === 'reflector') {
+    } else if (slab.kind === 'reflector' || slab.kind === 'backing') {
+      // Uniform frost white (#dde3ec): no checker / rib pattern, so no
+      // vertical-stripe artifacts on the top face.
       for (let p = 0; p < w * h; p++) {
         if (!d.mask[p]) continue;
         const k = p * 4;
-        // subtle checker so the white reflector does not blow out flat
-        const x = p % w, y = (p / w) | 0;
-        const f = ((x + y) & 1) === 0 ? 1.0 : 0.93;
-        px[k] = t4[0] * f; px[k + 1] = t4[1] * f; px[k + 2] = t4[2] * f; px[k + 3] = 255;
-      }
-    } else if (slab.kind === 'backing') {
-      for (let p = 0; p < w * h; p++) {
-        if (!d.mask[p]) continue;
-        const k = p * 4;
-        const x = p % w;
-        const f = (x % 8 < 1) ? 0.78 : 1.0; // printed wall ribs
-        px[k] = 74 * f; px[k + 1] = 86 * f; px[k + 2] = 104 * f; px[k + 3] = 255;
+        px[k] = 221; px[k + 1] = 227; px[k + 2] = 236; px[k + 3] = 255;
       }
     } else if (slab.kind === 'composite') {
       if (d.compositeRgba) {
@@ -312,7 +303,7 @@ export function createExplodedViewer(canvas, viewerOptions = {}) {
     let bz0 = rz1, bz1 = bz0 + d.backingHeightMm;
     if (d.zLevels && d.zLevels[bIdx]) { const r = zRangeOf(d.zLevels[bIdx]); if (r) [bz0, bz1] = r; }
     reflector.sub = `${rz0.toFixed(2)}–${rz1.toFixed(2)}mm`;
-    const backing = mk('backing', -1, 'Backing (T4)', `${fmtMm(bz0)}–${fmtMm(bz1)}`, 4, [74, 86, 104]);
+    const backing = mk('backing', -1, 'Backing (T4)', `${fmtMm(bz0)}–${fmtMm(bz1)}`, 4, [221, 227, 236]);
 
     // Bottom-up order. Face-down: L1 sits on the PEI (printed first, flipped to view).
     const ordered = d.faceDown
@@ -407,6 +398,10 @@ export function createExplodedViewer(canvas, viewerOptions = {}) {
   function slabAlpha(s) {
     const a = state.activeLayer;
     let alpha = 1;
+    // Frosted translucency for Reflector/Backing in full view; opaque when solo-selected.
+    if (s.kind === 'reflector' || s.kind === 'backing') {
+      alpha = a === s.kind ? 0.92 : (a === -1 ? 0.34 : alpha);
+    }
     if (a !== -1) {
       const hit = (s.kind === 'optical' && a === s.index) ||
         (s.kind === 'reflector' && a === 'reflector') ||
@@ -428,8 +423,10 @@ export function createExplodedViewer(canvas, viewerOptions = {}) {
     const cTL = P(-hw, -hh, s.zTop), cTR = P(hw, -hh, s.zTop), cBR = P(hw, hh, s.zTop), cBL = P(-hw, hh, s.zTop);
     const alpha = slabAlpha(s);
 
-    // drop shadow (screen-space offset silhouette)
-    ctx.save();
+    const isBoxSlab = s.kind === 'pei' || s.hologram;
+    // drop shadow (screen-space offset silhouette) — PEI plate only; full-rect
+    // shadows/outlines on optical slabs read as stacked wireframe boxes.
+    if (isBoxSlab) { ctx.save();
     ctx.globalAlpha = 0.16 * alpha;
     ctx.fillStyle = '#000';
     ctx.beginPath();
@@ -438,9 +435,11 @@ export function createExplodedViewer(canvas, viewerOptions = {}) {
       if (i === 0) ctx.moveTo(p.x + ox, p.y + oy); else ctx.lineTo(p.x + ox, p.y + oy);
     }
     ctx.closePath(); ctx.fill();
-    ctx.restore();
+    ctx.restore(); }
 
-    // side faces (thickness): always draw the two viewer-facing sides by depth test on corners
+    // side faces (thickness): PEI plate only — full-rect skirts on optical
+    // slabs formed the stacked wireframe boxes and stripe artifacts.
+    if (isBoxSlab) {
     const bTL = P(-hw, -hh, s.zBot), bTR = P(hw, -hh, s.zBot), bBR = P(hw, hh, s.zBot), bBL = P(-hw, hh, s.zBot);
     const faces = [
       { quad: [cBL, cBR, bBR, bBL], f: 0.62 }, // south (y=+hh)
@@ -461,9 +460,10 @@ export function createExplodedViewer(canvas, viewerOptions = {}) {
       ctx.moveTo(a2.x, a2.y); ctx.lineTo(b2.x, b2.y); ctx.lineTo(c2.x, c2.y); ctx.lineTo(d2.x, d2.y);
       ctx.closePath(); ctx.fill();
     }
-    ctx.restore();
+    ctx.restore(); }
 
-    // top face via affine transform
+    // top face via affine transform (single clean drawImage from the offscreen
+    // slab canvas, smoothing off — no overlapping skirt repainting the top)
     ctx.save();
     ctx.globalAlpha = s.hologram ? 0.82 * alpha : alpha;
     const src = (state.toolFilter >= 0 && s.kind === 'optical' && s.canvas) ? filteredCanvasFor(s) : s.canvas;
@@ -482,7 +482,8 @@ export function createExplodedViewer(canvas, viewerOptions = {}) {
     }
     ctx.restore();
 
-    // top outline + hologram sheen
+    // top outline + hologram sheen — PEI / hologram only (no per-layer boxes)
+    if (!isBoxSlab) return;
     ctx.save();
     ctx.globalAlpha = alpha;
     ctx.strokeStyle = s.hologram ? 'rgba(94,209,255,0.95)' : 'rgba(10,16,28,0.18)';
@@ -569,9 +570,22 @@ export function createExplodedViewer(canvas, viewerOptions = {}) {
     const slabB = state.slabs.find((s) => s.kind === 'optical' && s.index === k);
     if (!slabA || !slabB) return;
     const zMid = (slabA.zTop + slabB.zBot) / 2;
-    const hw = d.width / 2, hh = d.height / 2;
     const P = fit.P;
-    const corners = [P(-hw, -hh, zMid), P(hw, -hh, zMid), P(hw, hh, zMid), P(-hw, hh, zMid)];
+    // Compact plane: silhouette mask bounding box (+3px margin), not full frame.
+    if (!state._bboxFor || state._bboxFor !== d.mask) {
+      let bx0 = d.width, by0 = d.height, bx1 = -1, by1 = -1;
+      for (let y = 0; y < d.height; y++) for (let x = 0; x < d.width; x++) {
+        if (!d.mask[y * d.width + x]) continue;
+        if (x < bx0) bx0 = x; if (x > bx1) bx1 = x;
+        if (y < by0) by0 = y; if (y > by1) by1 = y;
+      }
+      state._bboxFor = d.mask;
+      state._bbox = bx1 >= 0 ? [Math.max(0, bx0 - 3), Math.max(0, by0 - 3), Math.min(d.width - 1, bx1 + 3), Math.min(d.height - 1, by1 + 3)] : null;
+    }
+    const bb = state._bbox;
+    if (!bb) return;
+    const wx = (px) => px - d.width / 2, wy = (py) => py - d.height / 2;
+    const corners = [P(wx(bb[0]), wy(bb[1]), zMid), P(wx(bb[2]), wy(bb[1]), zMid), P(wx(bb[2]), wy(bb[3]), zMid), P(wx(bb[0]), wy(bb[3]), zMid)];
     const pauseZ = Number(d.pauseInfo.pauseZMm ?? k * d.layerHeightMm) || k * d.layerHeightMm;
     const label = `M600 Pause (${pauseZ.toFixed(2)}mm) · Swap T4: K \u2192 W`;
     ctx.save();
@@ -593,7 +607,7 @@ export function createExplodedViewer(canvas, viewerOptions = {}) {
     let anchor = corners[0];
     for (const p of corners) if (p.x > anchor.x) anchor = p;
     const boxW = tw + 14, boxH = 19;
-    const lx = clamp(state.cssW - boxW - 10, 8, Math.max(8, state.cssW - boxW - 10));
+    const lx = Math.max(8, Math.min(state.cssW - 14 - boxW, state.cssW - boxW - 10));
     const ly = clamp(54, 30, Math.max(30, state.cssH - boxH - 8));
     ctx.strokeStyle = 'rgba(250, 204, 21, 0.9)';
     ctx.lineWidth = 1.2;
@@ -684,8 +698,18 @@ export function createExplodedViewer(canvas, viewerOptions = {}) {
       const sorted = state.slabs
         .map((s) => ({ s, depth: projectRaw(0, 0, (s.zBot + s.zTop) / 2).depth }))
         .sort((a, b) => a.depth - b.depth);
-      for (const { s } of sorted) drawSlab(s, fit);
-      drawPausePlane(fit, 'plane');
+      let pauseDrawn = false;
+      const kPause = state.data.isZSplit && state.data.kZoneLayers ? state.data.kZoneLayers : -1;
+      for (const { s } of sorted) {
+        drawSlab(s, fit);
+        // Painter's order: pause plane immediately after Zone A last layer
+        // (index k-1), before Zone B first layer and everything above it.
+        if (!pauseDrawn && kPause > 0 && s.kind === 'optical' && s.index === kPause - 1) {
+          drawPausePlane(fit, 'plane');
+          pauseDrawn = true;
+        }
+      }
+      if (!pauseDrawn && kPause > 0) drawPausePlane(fit, 'plane');
       drawLabels(fit);
       drawPausePlane(fit, 'callout');
     } else {
@@ -704,7 +728,8 @@ export function createExplodedViewer(canvas, viewerOptions = {}) {
     if (d) {
       const toolNames = ['T1', 'T2', 'T3', 'T4B W', 'T4A K'];
       const tool = state.toolFilter >= 0 ? ` · ${toolNames[state.toolFilter] || 'T' + (state.toolFilter + 1)} only` : '';
-      const act = state.activeLayer === -1 ? '' : ` · active: ${state.activeLayer === 'reflector' || state.activeLayer === 'backing' ? state.activeLayer : 'L' + (state.activeLayer + 1)}`;
+      const actLabel = state.activeLayer === 'backing' ? 'Backing' : state.activeLayer === 'reflector' ? 'Reflector' : state.activeLayer === 'composite' ? 'Composite' : 'L' + (state.activeLayer + 1);
+      const act = state.activeLayer === -1 ? '' : ` · active: ${actLabel}`;
       ctx.fillText(`${d.bundleId} · ${d.opticalCount} optical layers${tool}${act} · explode ${Math.round(state.explode * 100)}%`, 16, 34);
       if (d.toolSwaps && typeof d.toolSwaps === 'object' && d.toolSwaps.totalToolChanges !== undefined) {
         ctx.fillText(`tool swaps ${d.toolSwaps.totalToolChanges}`, 16, 50);
@@ -806,7 +831,8 @@ export function createExplodedViewer(canvas, viewerOptions = {}) {
     },
     setActiveLayer(index) {
       if (index === 'reflector' || index === 'backing' || index === 'composite') state.activeLayer = index;
-      else if (typeof index === 'number') state.activeLayer = clamp(Math.round(index), -1, Math.max(0, (state.data?.opticalCount || 1) - 1));
+      else if (typeof index === 'number' && Number.isFinite(index)) state.activeLayer = clamp(Math.round(index), -1, Math.max(0, (state.data?.opticalCount || 1) - 1));
+      else if (typeof index === 'string' && index.trim() !== '' && Number.isFinite(Number(index))) state.activeLayer = clamp(Math.round(Number(index)), -1, Math.max(0, (state.data?.opticalCount || 1) - 1));
       else state.activeLayer = -1;
       schedule();
     },
@@ -821,7 +847,7 @@ export function createExplodedViewer(canvas, viewerOptions = {}) {
     setCompositeVisible(v) { api.setShowComposite(v); },
     toggleComposite() { api.setShowComposite(!state.showComposite); },
     resetView() {
-      state.yaw = -0.58; state.pitch = 0.52; state.zoom = 1.32;
+      state.yaw = -0.62; state.pitch = 0.44; state.zoom = 1.32;
       schedule();
     },
     setTheme(theme) {
