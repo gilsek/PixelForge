@@ -11,6 +11,7 @@ import {
 } from './optical.js';
 import { buildToolheadMeshes, verifyMeshResult } from './mesher.js';
 import { exportU13mf, exportBinarySTL } from './export3mf.js';
+import { solveNativeMixImage, buildNativeMixMeshes, exportNativeMix3mf } from './native_mix.js';
 import { generateCalibrationTile, parseCalibrationLut } from './calibration.js';
 import { createExplodedViewer } from './viewer3d.js';
 
@@ -653,7 +654,7 @@ function buildLayerFilter(n) {
 // on interactive refresh. The status text paints first via rAF + setTimeout(0)
 // so the heavy synchronous mesh does not freeze the "Building..." label.
 function setExportBusy(busy) {
-  ['btnExport3mf', 'btnExportHeader', 'btnExportStl'].forEach((id) => {
+  ['btnExport3mf', 'btnExportHeader', 'btnExportStl', 'btnExportNativeMix', 'optNativeMixOrient'].forEach((id) => {
     const el = $(id);
     if (el) el.disabled = busy;
   });
@@ -696,6 +697,48 @@ async function onExport3mf() {
   } catch (err) {
     console.error(err);
     status.textContent = `Export failed: ${err.message}`;
+  } finally {
+    setExportBusy(false);
+  }
+}
+
+async function onExportNativeMix() {
+  const status = $('exportStatus');
+  setExportBusy(true);
+  try {
+    if (!state.processed) { status.textContent = 'Solve an artwork first.'; return; }
+    status.textContent = 'Building native ColorMix 3MF...';
+    await nextPaint();
+    const orientation = $('optNativeMixOrient').value === 'upright' ? 'upright' : 'flat';
+    const bundleId = state.bundle === 'solid4' ? 'cmyw' : state.bundle;
+    const p = state.processed;
+    const mix = solveNativeMixImage(p.rgba, { width: p.w, height: p.h, bundleId });
+    const slabMm = Number($('optTotalDepth').value) || 2.4;
+    const mesh = buildNativeMixMeshes(mix, {
+      lengthMm: Number($('optSwordLength').value) || 120,
+      totalThicknessMm: slabMm,
+      orientation,
+      thicken: $('optGuard').checked,
+      keyring: $('optKeyring').checked,
+      bedMm: [270, 270],
+    });
+    if (!mesh.meshes || mesh.meshes.length === 0) {
+      status.textContent = 'No opaque pixels to export.';
+      return;
+    }
+    const bytes = await exportNativeMix3mf(mesh, {
+      bundleId,
+      title: `PixelForge ${state.raw ? state.raw.name : ''} (Native ColorMix ${orientation})`,
+    });
+    const name = slug(state.raw ? state.raw.name : 'pixelforge');
+    download(bytes, `${name}_orca_colormix_${orientation}.3mf`);
+    const parts = mesh.meshes.length;
+    const kb = (bytes.byteLength / 1024).toFixed(1);
+    status.textContent = `${mesh.verification.ok ? 'PASS (0 err)' : '⚠ manifold warnings'} · ${parts} parts · ${mix.stats.virtualCount} virtual filaments · ${kb} KB`;
+    updateQuantCards();
+  } catch (err) {
+    console.error(err);
+    status.textContent = `Native ColorMix export failed: ${err.message}`;
   } finally {
     setExportBusy(false);
   }
@@ -936,6 +979,7 @@ function wire() {
   $('btnExport3mf').addEventListener('click', onExport3mf);
   $('btnExportHeader')?.addEventListener('click', onExport3mf);
   $('btnExportStl').addEventListener('click', onExportStl);
+  $('btnExportNativeMix')?.addEventListener('click', onExportNativeMix);
   $('btnPrintGuide')?.addEventListener('click', () => {
     const guide = $('printGuide'), btn = $('btnPrintGuide');
     guide.hidden = !guide.hidden;

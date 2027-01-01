@@ -17,6 +17,9 @@ import {
 import { SWORD_PRESETS } from '../src/presets.js';
 import { exportU13mf, exportBinarySTL, zipDeflate, crc32, buildProjectSettingsConfig } from '../src/export3mf.js';
 import { generateCalibrationTile, parseCalibrationLut } from '../src/calibration.js';
+import {
+  getNativeMixSpools, solveNativeMixImage, buildNativeMixMeshes, exportNativeMix3mf,
+} from '../src/native_mix.js';
 
 
 // ---------- helpers ----------
@@ -992,4 +995,180 @@ test('regression: zsplit 3MF embeds M600 custom_gcode_per_layer.xml at pause Z',
   const plainMr = buildToolheadMeshes(plainPlan, { pitchMm: 1.0, bundleId: 'cmyw' });
   const plainFiles = readZip(await exportU13mf(plainMr, { bundleId: 'cmyw' }));
   assert.ok(!plainFiles.has('Metadata/custom_gcode_per_layer.xml'), 'non-pause bundle must not embed M600 file');
+});
+
+// ---------- 11. Native Snapmaker Orca Color Mixing (.3mf) ----------
+
+test('native_mix: tombstones, 2/3/4-color serialization, continuous virtual IDs', () => {
+  const w = 24, h = 18;
+  const rgba = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const k = (y * w + x) * 4;
+    if (x < 2 || y < 2 || x >= w - 2 || y >= h - 2) continue;
+    rgba[k] = (x * 53 + y * 17) % 256;
+    rgba[k + 1] = (x * 29 + y * 71) % 256;
+    rgba[k + 2] = (x * 11 + y * 43 + 90) % 256;
+    rgba[k + 3] = 255;
+  }
+  const mix = solveNativeMixImage(rgba, { width: w, height: h, bundleId: 'cmyw' });
+  const rows = mix.mixedFilamentDefinitions.split(';');
+  const header = '1,2,0,0,50;1,3,0,0,50;1,4,0,0,50;2,3,0,0,50;2,4,0,0,50;3,4,0,0,50';
+  assert.equal(rows.slice(0, 6).join(';'), header, '6 auto-pair tombstones');
+  assert.equal(rows.length, 6 + mix.virtualRecipes.length);
+  assert.equal(mix.virtualRecipes.length, mix.stats.virtualCount);
+  assert.ok(mix.virtualRecipes.length > 0, 'colourful sprite uses virtual recipes');
+  const twoRe = /^(\d),(\d),1,1,(\d+),0,g,w,m2,z0,xa0,xb0,d0,o0,u(\d+),cm0$/;
+  const multiRe = /^(\d),(\d),1,1,50,0,g(\d{3,4}),w([\d/]+),m0,z0,xa0,xb0,d0,o0,u(\d+),cm3$/;
+  mix.virtualRecipes.forEach((vr, i) => {
+    assert.equal(vr.extruder, 5 + i, 'virtual extruder continuous from 5');
+    assert.equal(vr.stableId, 1001 + i);
+    assert.ok(vr.ids.length >= 2 && vr.ids.length <= 4);
+    assert.deepEqual(vr.ids, [...vr.ids].sort((a, b) => a - b), 'ascending spool ids');
+    assert.equal(vr.weights.reduce((a, b) => a + b, 0), 100);
+    for (const wt of vr.weights) assert.equal(wt % 10, 0);
+    const row = rows[6 + i];
+    if (vr.ids.length === 2) {
+      const m = row.match(twoRe);
+      assert.ok(m, `2-colour format: ${row}`);
+      assert.equal(+m[1], vr.ids[0]); assert.equal(+m[2], vr.ids[1]);
+      assert.equal(+m[3], vr.weights[vr.ids[1] - 1], 'mixB is B weight');
+      assert.equal(+m[4], 1001 + i);
+    } else {
+      const m = row.match(multiRe);
+      assert.ok(m, `3-4 colour format: ${row}`);
+      assert.equal(m[3], vr.ids.join(''));
+      assert.equal(m[4], vr.ids.map((id) => vr.weights[id - 1]).join('/'));
+      assert.equal(+m[5], 1001 + i);
+    }
+  });
+  const maxEx = 4 + mix.virtualRecipes.length;
+  for (const v of mix.extruderGrid) {
+    assert.ok(v === -1 || (v >= 1 && v <= maxEx), `grid value ${v}`);
+    assert.notEqual(v, 0);
+  }
+  assert.equal(mix.recipes.filter((r) => !r.virtual).length, 4);
+  assert.equal(getNativeMixSpools('cmyg')[3].hex, '#9199A4');
+  assert.equal(getNativeMixSpools('cmyk_dark')[3].hex, '#181A1F');
+  assert.equal(getNativeMixSpools('zsplit_cmykw')[3].hex, '#F5F4F2');
+});
+
+test('native_mix: virtual filament cap <= 56 (total <= 60) on 300+ unique colours', () => {
+  const w = 24, h = 18;
+  const rgba = new Uint8ClampedArray(w * h * 4);
+  let seed = 123456789;
+  const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed; };
+  for (let i = 0; i < w * h; i++) {
+    const k = i * 4;
+    rgba[k] = rnd() & 255; rgba[k + 1] = rnd() & 255; rgba[k + 2] = rnd() & 255; rgba[k + 3] = 255;
+  }
+  const mix = solveNativeMixImage(rgba, { width: w, height: h, bundleId: 'cmyw' });
+  assert.ok(mix.virtualRecipes.length <= 56, `virtual ${mix.virtualRecipes.length} <= 56`);
+  assert.ok(mix.stats.totalParts <= 60, `totalParts ${mix.stats.totalParts} <= 60`);
+  assert.equal(mix.stats.totalParts, mix.stats.physicalUsed + mix.stats.virtualCount);
+  const defs = mix.mixedFilamentDefinitions.split(';');
+  assert.equal(defs.length, 6 + mix.virtualRecipes.length);
+  for (const v of mix.extruderGrid) assert.ok(v === -1 || (v >= 1 && v <= 4 + mix.virtualRecipes.length));
+});
+
+test('native_mix: steel_anchor / e02_fire / e05_earth Flat + Upright strict 2-manifold', () => {
+  for (const id of ['steel_anchor', 'e02_fire', 'e05_earth']) {
+    const preset = SWORD_PRESETS.find((p) => p.id === id);
+    assert.ok(preset, `${id} present`);
+    const b64 = preset.dataUrl.split(',')[1] || preset.dataUrl;
+    const { rgba, w, h } = decodePng(Buffer.from(b64, 'base64'));
+    const mix = solveNativeMixImage(rgba, { width: w, height: h, bundleId: 'cmyw' });
+    const flat = buildNativeMixMeshes(mix, { orientation: 'flat', thicken: true, lengthMm: 120 });
+    assert.equal(flat.verification.ok, true, `${id} flat: ${JSON.stringify(flat.verification.results.filter((r) => !r.ok))}`);
+    assert.equal(flat.verification.totalBoundaryEdges, 0, `${id} flat boundary`);
+    assert.equal(flat.verification.totalNonManifoldEdges, 0, `${id} flat nonmanifold`);
+    assert.ok(Math.abs(flat.bounds.minZ) < 1e-9 && Math.abs(flat.bounds.maxZ - 2.4) < 1e-9, `${id} flat z 0..2.4`);
+
+    const up = buildNativeMixMeshes(mix, { orientation: 'upright', thicken: true, lengthMm: 120 });
+    assert.equal(up.verification.ok, true, `${id} upright: ${JSON.stringify(up.verification.results.filter((r) => !r.ok))}`);
+    assert.equal(up.verification.totalBoundaryEdges, 0, `${id} upright boundary`);
+    assert.equal(up.verification.totalNonManifoldEdges, 0, `${id} upright nonmanifold`);
+    assert.ok(Math.abs(up.bounds.minZ) < 1e-9, `${id} upright minZ ${up.bounds.minZ}`);
+    assert.ok(up.bounds.maxZ <= 270 + 1e-9, `${id} upright maxZ ${up.bounds.maxZ}`);
+    assert.ok(up.bounds.maxZ >= 4.0 - 1e-9, `${id} upright min thickness 4mm`);
+    assert.ok(up.bounds.minX >= 0 && up.bounds.maxX <= 270 && up.bounds.minY >= 0 && up.bounds.maxY <= 270, `${id} upright bed`);
+    assert.equal(up.verification.results.length, flat.verification.results.length);
+  }
+});
+
+test('native_mix: 7-entry 3MF with mixed_filament_definitions, virtual extruders, clean config', async () => {
+  const w = 20, h = 16;
+  const rgba = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const k = (y * w + x) * 4;
+    if (x < 2 || y < 2 || x >= w - 2 || y >= h - 2) continue;
+    rgba[k] = (x * 47 + y * 13) % 256; rgba[k + 1] = (x * 19 + y * 61) % 256;
+    rgba[k + 2] = (x * 7 + y * 31 + 40) % 256; rgba[k + 3] = 255;
+  }
+  const mix = solveNativeMixImage(rgba, { width: w, height: h, bundleId: 'cmyg' });
+  const mr = buildNativeMixMeshes(mix, { orientation: 'flat', thicken: false });
+  const bytes = await exportNativeMix3mf(mr, { bundleId: 'cmyg', title: 'Native Mix Test' });
+  const files = readZip(bytes);
+  assert.equal(files.size, 7, [...files.keys()].join(','));
+  for (const name of ['[Content_Types].xml', '_rels/.rels', '3D/_rels/3dmodel.model.rels', '3D/3dmodel.model', '3D/Objects/parts.model', 'Metadata/model_settings.config', 'Metadata/project_settings.config']) {
+    assert.ok(files.has(name), `missing ${name}`);
+  }
+  assert.ok(!files.has('Metadata/custom_gcode_per_layer.xml'), 'native ColorMix has no M600 XML');
+  assert.ok(mix.virtualRecipes.length > 0);
+
+  const cfg = JSON.parse(files.get('Metadata/project_settings.config').data.toString('utf8'));
+  assert.ok(typeof cfg.mixed_filament_definitions === 'string' && cfg.mixed_filament_definitions.startsWith('1,2,0,0,50;1,3,0,0,50'));
+  assert.ok(cfg.mixed_filament_definitions.includes('u1001'));
+  assert.equal(Object.keys(cfg).length <= 25, true);
+  for (const bad of ['type', 'inherits', 'instantiation', 'setting_id']) assert.ok(!(bad in cfg), `AGPL key ${bad}`);
+  assert.equal(cfg.printer_settings_id, 'Snapmaker U1 (0.4 nozzle)');
+  assert.equal(cfg.print_settings_id, '0.10mm Color Mixing @Snapmaker U1 (0.4 nozzle)');
+  assert.equal(cfg.layer_height, '0.1');
+  assert.equal(cfg.initial_layer_print_height, '0.1');
+  assert.deepEqual(cfg.filament_colour, ['#00C3FF', '#F54399', '#FAE727', '#9199A4']);
+  assert.deepEqual(cfg.filament_settings_id, Array(4).fill('Snapmaker PLA Full Spectrum @U1 0.4 nozzle'));
+  assert.equal(cfg.bottom_color_penetration_layers, '6');
+  assert.equal(cfg.top_color_penetration_layers, '8');
+  assert.equal(cfg.enable_prime_tower, '1');
+  assert.equal(cfg.prime_tower_width, '30');
+
+  const K = mr.meshes.length;
+  const partsXml = files.get('3D/Objects/parts.model').data.toString('utf8');
+  const model = files.get('3D/3dmodel.model').data.toString('utf8');
+  const settings = files.get('Metadata/model_settings.config').data.toString('utf8');
+  const partIds = [...partsXml.matchAll(/<object id="(\d+)"/g)].map((m) => +m[1]);
+  assert.deepEqual(partIds, Array.from({ length: K }, (_, i) => i + 1));
+  const compIds = [...model.matchAll(/<component objectid="(\d+)"/g)].map((m) => +m[1]);
+  assert.deepEqual(compIds, partIds);
+  assert.ok(model.includes(`<object id="${K + 1}"`), 'wrapper object K+1');
+  const cfgPartIds = [...settings.matchAll(/<part id="(\d+)"/g)].map((m) => +m[1]);
+  assert.deepEqual(cfgPartIds, partIds);
+  const extruders = [...settings.matchAll(/<metadata key="extruder" value="(\d+)"\/>/g)].map((m) => +m[1]);
+  assert.deepEqual(extruders, mr.meshes.map((m) => m.extruder));
+  assert.ok(extruders.some((e) => e >= 5), `virtual extruder >= 5 present: ${extruders}`);
+
+  const tm = model.match(/<item objectid="\d+" printable="1" transform="([^"]+)"\/>/);
+  assert.ok(tm, 'build item transform');
+  const t = tm[1].split(/\s+/).map(Number);
+  assert.ok(Math.abs((mr.bounds.minX + mr.bounds.maxX) / 2 + t[9] - 135) < 1e-3);
+  assert.ok(Math.abs((mr.bounds.minY + mr.bounds.maxY) / 2 + t[10] - 135) < 1e-3);
+  assert.ok(Math.abs(mr.bounds.minZ + t[11]) < 1e-3);
+});
+
+test('native_mix: keyring uses physical T4 extruder 4 and upright keeps positive volume / minZ 0', () => {
+  const w = 12, h = 20;
+  const rgba = new Uint8ClampedArray(w * h * 4);
+  for (let y = 3; y < h - 3; y++) for (let x = 3; x < w - 3; x++) {
+    const k = (y * w + x) * 4;
+    rgba[k] = 0; rgba[k + 1] = 195; rgba[k + 2] = 255; rgba[k + 3] = 255;
+  }
+  const mix = solveNativeMixImage(rgba, { width: w, height: h, bundleId: 'cmyw' });
+  const flat = buildNativeMixMeshes(mix, { orientation: 'flat', keyring: true, thicken: false });
+  assert.equal(flat.verification.ok, true, JSON.stringify(flat.verification.results.filter((r) => !r.ok)));
+  assert.ok(flat.meshes.some((m) => m.extruder === 4), 'keyring loop assigned to T4 physical extruder 4');
+  assert.ok(flat.meshes.every((m) => m.manifold.ok && m.manifold.signedVolume > 0), 'outward orientation positive volume');
+  const up = buildNativeMixMeshes(mix, { orientation: 'upright', keyring: true, thicken: false });
+  assert.equal(up.verification.ok, true);
+  assert.ok(Math.abs(up.bounds.minZ) < 1e-9);
+  assert.ok(up.meshes.every((m) => m.manifold.signedVolume > 0), 'right-handed rotation preserves outward normals');
+  assert.ok(Math.abs(up.depthMm - 4.0) < 1e-9, 'upright minimum 4.0mm thickness');
 });

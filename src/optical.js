@@ -648,7 +648,7 @@ function summarizeDeltaEs(errors) { return computeStats(errors); }
 // stack can win on raw dE00 because dE00 discounts chroma/hue at low chroma (Sc/Sh),
 // producing hot-pink / lime contamination on achromatic pixels. Penalize predicted
 // chroma above the target's own chroma (floor 4), harder the closer to neutral.
-function chromaDriftPenalty(targetLab, predLab) {
+export function chromaDriftPenalty(targetLab, predLab) {
   const ct = Math.hypot(targetLab[1], targetLab[2]);
   if (ct >= 16) return 0;
   const cp = Math.hypot(predLab[1], predLab[2]);

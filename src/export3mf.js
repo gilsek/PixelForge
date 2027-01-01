@@ -26,7 +26,7 @@ export function buildProjectSettingsConfig(meta = {}) {
   const bundleId = meta.bundleId ?? 'cmyw';
   const nozzleRaw = meta.nozzleMm ?? meta.nozzle ?? (meta.processId && String(meta.processId).includes('0.2') && !String(meta.processId).includes('0.4') ? 0.2 : 0.4);
   const is02 = Number(nozzleRaw) === 0.2;
-  const colors = filamentColorsForBundle(bundleId);
+  const colors = Array.isArray(meta.filamentColors) ? [...meta.filamentColors] : filamentColorsForBundle(bundleId);
   const filamentPreset = is02 ? FILAMENT_PRESET_02 : FILAMENT_PRESET_04;
   const pid = is02 ? 'Snapmaker U1 (0.2 nozzle)' : 'Snapmaker U1 (0.4 nozzle)';
   const cfg = {
@@ -50,6 +50,9 @@ export function buildProjectSettingsConfig(meta = {}) {
     nozzle_diameter: [is02 ? '0.2' : '0.4', is02 ? '0.2' : '0.4', is02 ? '0.2' : '0.4', is02 ? '0.2' : '0.4'],
     from: 'User',
   };
+  if (typeof meta.mixedFilamentDefinitions === 'string' && meta.mixedFilamentDefinitions.length) {
+    cfg.mixed_filament_definitions = meta.mixedFilamentDefinitions;
+  }
   return JSON.stringify(cfg);
 }
 

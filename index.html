@@ -220,6 +220,11 @@
       </div>
       <div class="export-bar">
         <button id="btnExport3mf" class="btn btn-primary btn-large" type="button">Export Snapmaker U1 (.3mf)</button>
+        <select id="optNativeMixOrient" class="select-compact" aria-label="Native ColorMix Orientation">
+          <option value="flat">Flat (Face-Down)</option>
+          <option value="upright">Upright (Layer-Edge)</option>
+        </select>
+        <button id="btnExportNativeMix" class="btn btn-accent" type="button">Export Native ColorMix (.3mf)</button>
         <button id="btnExportStl" class="btn" type="button">Export Monochrome STL</button>
         <button id="btnPrintGuide" class="btn btn-ghost" type="button" aria-expanded="false" aria-controls="printGuide">Orca 2.4.3 Print Guide</button>
         <span id="exportStatus" class="mono tiny" role="status"></span>
@@ -227,6 +232,7 @@
       <div id="printGuide" class="print-guide" hidden>
         <strong>Open the exported .3mf in Snapmaker Orca 2.4.3</strong> and load these official profiles:
         <p class="hint">Open `.3mf` as Project → Snapmaker U1 · 0.10mm Color Mixing · 4 Full Spectrum colors · Layer 2 `M600` pause all pre-configured automatically!</p>
+        <p class="hint">Native ColorMix `.3mf`: virtual filaments (extruder ID 5+) are registered in <span class="mono">mixed_filament_definitions</span> so Snapmaker Orca activates the mixed colors and Color Mixing panel immediately — choose Flat (Face-Down) or Upright (Layer-Edge) before export.</p>
         <ul>
           <li>Printer: <span class="mono">Snapmaker U1 (0.4 nozzle)</span> — use the 0.2mm HQ preset below only with the 0.2mm nozzle installed.</li>
           <li>Process: <span class="mono">0.10mm Color Mixing @Snapmaker U1</span> (or <span class="mono">0.08mm High Quality</span> for the 0.2mm nozzle).</li>

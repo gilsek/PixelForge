@@ -15,6 +15,16 @@ ES modules.
 
 License: MIT.
 
+## Native Snapmaker Orca Color Mixing (.3mf)
+
+The studio also exports a **Native ColorMix `.3mf`** for Snapmaker Orca 2.4.3: each unique pixel color is
+mapped to a four-spool recipe (10% integer weights over Cyan / Magenta / Yellow / White-or-Gray-or-Black),
+single-spool colors stay on physical extruders 1–4, and mixed recipes become virtual filaments registered
+as extruder IDs `5+` in `mixed_filament_definitions` (capped at 56 virtual recipes, 4 + 56 = 60). Snapmaker
+Orca opens the file with the mixed colors and Color Mixing panel already active — no M600 pause XML is
+emitted, so all four physical spools blend automatically. Pick **Flat (Face-Down)** or **Upright
+(Layer-Edge)** orientation before export; every part is strict 2-manifold verified and bed-centered.
+
 ## Why flat pixel art needs PixelForge on the Snapmaker U1
 
 Multi-material printers have a flat-surface blind spot. The natural way to print colors on a
